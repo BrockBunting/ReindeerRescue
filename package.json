@@ -17,7 +17,9 @@
     "qa:a11y": "node scripts/qa-a11y.mjs",
     "qa:save": "node scripts/qa-save.mjs",
     "make:bgm": "python3 scripts/make-bgm.py",
-    "qa:v6": "node scripts/qa-v6-proto.mjs"
+    "qa:v6": "node scripts/qa-v6-proto.mjs",
+    "qa:v6-levels": "node scripts/qa-v6-levels.mjs",
+    "qa:damage": "node scripts/qa-damage.mjs"
   },
   "dependencies": {
     "phaser": "^3.80.1",

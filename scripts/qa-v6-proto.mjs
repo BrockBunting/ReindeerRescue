@@ -79,7 +79,7 @@ await shot('mech-rotator-knock')
 await sleep(250)
 const rotAfter = await ev(() => { const g = window.__rr.scene.getScene('Game'); return { hits: g.hazards.rotators[1].hits || 0, vx: g.player.body.velocity.x, vy: g.player.body.velocity.y, lives: g.lives, was: window.__rotLives } })
 check('rotator arm knocks the player away', rotAfter.hits >= 1, JSON.stringify(rotAfter))
-check('rotator knock costs no heart', rotAfter.lives === rotAfter.was)
+check('rotator hit (arm/tip) costs exactly 1 heart and grants the i-frames', rotAfter.lives === rotAfter.was - 1)
 
 // ---- pusher (T2): telegraph, push, shove into a pit ----
 async function pushTest(lvl, idx, shots) {

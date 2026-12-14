@@ -8,6 +8,8 @@
 //  3. every present can be collected (stand, or a traced jump path for floating ones) using only viable moves; guarded presents can be taken safely.
 //  4. no soft locks: start, lanterns and present hosts can all reach each other again (pits are respawns, never traps).
 //  5. a blind run (a player who ignores every telegraph) is survivable with 3 hearts: expected hits along the route to every present.
+//     Heart sources in the model: rotator arm/tip contact (1 heart, GameScene.damage) and snowballs. Pusher heads cost no heart but a shove can end in a pit,
+//     so pusher contact is still treated as unsafe timing (conservative: >= 20 % safe start times past a pusher; the pit fall is the heart).
 import { PLAYER_BODY_H, PLAYER_BODY_W } from './physics.js'
 import {
   ROTATOR, PUSHER, THROWER, MPLAT, pusherSolidBox, pusherHeadBox, rotatorLength, hazardContact, playerBox, boxesOverlap,

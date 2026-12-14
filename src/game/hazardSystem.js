@@ -99,10 +99,10 @@ export default class HazardSystem {
       const hit = rotatorHit(r, t, box)
       if (!hit) continue
       const k = rotatorKnock(r, t, hit)
-      R.cool = this.scene.gameTime + ROTATOR.COOLDOWN_MS
-      this.scene.knockPlayer(k.vx, k.vy, ROTATOR.KNOCK_MS)
+      R.cool = this.scene.gameTime + ROTATOR.COOLDOWN_MS // throttles the knock (and its sound); the heart is gated by the shared 1.5 s i-frames, so the two never fight
+      const hurt = this.scene.damage('rotator', { knock: true, physical: true, vx: k.vx, vy: k.vy, ms: ROTATOR.KNOCK_MS }) // arm or tip: 1 heart
       this.scene.audio.sfx('bump')
-      this.scene.feel.shake(90, 0.004)
+      if (!hurt) this.scene.feel.shake(90, 0.004)
       this.scene.feel.puff(this.player.x, this.player.body.bottom, 4)
       R.hits = (R.hits || 0) + 1
     }
@@ -307,10 +307,7 @@ export default class HazardSystem {
   onBall(player, b) {
     if (!b.active || this.scene.state !== 'playing') return
     const s = this.scene
-    if (s.gameTime >= s.invulnUntil) {
-      s.loseLife('ball') // 1 heart + the usual 1.5 s of invulnerability
-      if (s.state === 'playing') s.knockPlayer(Math.sign(player.x - b.x || b.body.velocity.x || 1) * THROWER.KNOCK_VX, THROWER.KNOCK_VY, THROWER.KNOCK_MS)
-    }
+    s.damage('ball', { knock: true, vx: Math.sign(player.x - b.x || b.body.velocity.x || 1) * THROWER.KNOCK_VX, vy: THROWER.KNOCK_VY, ms: THROWER.KNOCK_MS }) // 1 heart
     this.splatBall(b, false)
   }
 

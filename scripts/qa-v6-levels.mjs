@@ -90,7 +90,7 @@ for (const n of levels) {
     })
     await sleep(450)
     const a = await ev(() => { const g = window.__rr.scene.getScene('Game'); return { hits: g.hazards.rotators[0].hits || 0, lives: g.lives, was: window.__lv } })
-    check('L5 the rotator knocks the player and costs no heart', a.hits >= 1 && a.lives === a.was, JSON.stringify(a))
+    check('L5 the rotator knocks the player and costs exactly 1 heart', a.hits >= 1 && a.lives === a.was - 1, JSON.stringify(a))
     await shot('B-rotators-L5-knock')
     // level complete flow: touch every present
     await ev(() => { const g = window.__rr.scene.getScene('Game'); g.invulnUntil = 1e12 })

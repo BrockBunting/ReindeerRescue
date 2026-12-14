@@ -18,7 +18,7 @@ function t1() {
     plat(1830, 420, 112), plat(2010, 360, 112)
   ]
   return {
-    id: 1, name: 'Rotator Row', blurb: 'Rotators over pits and ledges. Arms never hurt: they throw you.',
+    id: 1, name: 'Rotator Row', blurb: 'Rotators over pits and ledges. An arm or tip costs a heart and throws you.',
     platforms, worldWidth: 2400, worldHeight: H, bgTheme: 'bg_night', startX: START_X, startY: G - 40, killY: H + 40,
     presents: [present(360, 440), present(600, 400), present(1000, G), present(1104, 420), present(1304, 360), present(1700, G), floating(830, 450), present(1886, 420), present(2066, 360)],
     enemies: [],

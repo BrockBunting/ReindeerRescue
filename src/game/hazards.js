@@ -4,7 +4,7 @@
 import { PLAYER_BODY_W, PLAYER_BODY_H } from './physics.js'
 
 // ---- Rotator -------------------------------------------------------------------------------------------
-// A hub on a post with a spinning arm of n x 32 gp segments. The arm never deals damage: it knocks the player away
+// A hub on a post with a spinning arm of n x 32 gp segments. Arm or tip: 1 heart (GameScene.damage, shared 1.5 s i-frames) and a knock away
 // (tangent of the swing + a little outward + a little up) so the danger is pits and being thrown off a ledge.
 export const ROTATOR = {
   SEG: 32, MIN_SEGS: 3, MAX_SEGS: 5, MIN_DPS: 60, MAX_DPS: 140,

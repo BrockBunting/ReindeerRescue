@@ -66,6 +66,8 @@ export default class GameScene extends Phaser.Scene {
     this.state = 'playing' // playing | complete | over
     this.gameTime = 0
     this.invulnUntil = 0
+    this.airIncident = false
+    this.incidentAt = 0
     this.knockUntil = 0
     this.coyote = 0
     this.jumpBuffer = 0
@@ -372,32 +374,51 @@ export default class GameScene extends Phaser.Scene {
       this.feel.puff(enemy.x, enemy.body.bottom, 5)
       this.popup(enemy.x, enemy.y - 24, '+50')
       this.updateHud()
-    } else if (this.gameTime >= this.invulnUntil) {
-      this.loseLife('hit')
-      if (this.state === 'playing') {
-        this.knockUntil = this.gameTime + KNOCKBACK_MS
-        player.setVelocity(player.x < enemy.x ? -240 : 240, -240)
-      }
+    } else {
+      // touching a snowman without stomping it (patrol or thrower): 1 heart + knockback away from it
+      this.damage('enemy', { knock: true, vx: player.x < enemy.x ? -240 : 240, vy: -240, ms: KNOCKBACK_MS })
     }
   }
 
-  loseLife(reason) {
-    this.lives--
-    this.audio.sfx('hit')
-    this.feel.shake(180, 0.007)
-    if (!this.reduced) { this.hitFlash.setAlpha(0.28); this.tweens.add({ targets: this.hitFlash, alpha: 0, duration: 260 }) }
-    this.updateHud()
-    if (this.lives <= 0) { this.gameOver(); return }
-    this.invulnUntil = this.gameTime + INVULN_MS
+  // ---- DAMAGE: the one place a heart is lost (damage table: docs/DESIGN_PLAN_v6.md section 2.7) -----------------------------------
+  // source: 'rotator' | 'ball' | 'enemy' (patrol or thrower snowman, not stomped) | 'icicle' (runtime not built yet) | 'fall' (pit / kill plane)
+  // Every source costs exactly 1 heart, then the same 1.5 s of invulnerability (INVULN_MS), hit flash, shake, blink and 0 hearts = Game Over.
+  // Pushers are NOT a source: they only shove (a shove into a pit is then paid by the 'fall' source).
+  // opts: knock + vx, vy, ms = knockback (replaces the velocity, locks the controls for ms); physical = the knock also applies while invulnerable
+  // (an arm is solid even when it cannot hurt you). Returns true when a heart was lost.
+  damage(source, { knock = false, vx = 0, vy = 0, ms = KNOCKBACK_MS, physical = false } = {}) {
+    if (this.state !== 'playing') return false
+    const fall = source === 'fall'
+    // i-frames block every source except a fall: a pit always costs a heart (no free falls)
+    if (!fall && this.gameTime < this.invulnUntil) {
+      if (knock && physical) this.knockPlayer(vx, vy, ms)
+      return false
+    }
+    // a fall that is the end of a hit's knockback (no landing in between) is the same incident: it respawns you but is not charged twice
+    const sameIncident = fall && this.airIncident
+    if (!sameIncident) {
+      this.lives--
+      this.audio.sfx('hit')
+      this.feel.shake(180, 0.007)
+      if (!this.reduced) { this.hitFlash.setAlpha(0.28); this.tweens.add({ targets: this.hitFlash, alpha: 0, duration: 260 }) }
+      this.updateHud()
+      if (this.lives <= 0) { this.gameOver(); return true }
+    }
+    this.invulnUntil = this.gameTime + INVULN_MS // fresh window: after a hit, and after the respawn that follows a fall
     const skin = this.feel.skin
     if (this.reduced) { skin.setAlpha(0.5); this.time.delayedCall(INVULN_MS, () => skin.setAlpha(1)) } // steady dim instead of blinking
     else this.tweens.add({ targets: skin, alpha: 0.25, duration: 90, yoyo: true, repeat: Math.floor(INVULN_MS / 180) - 1, onComplete: () => skin.setAlpha(1) })
-    if (reason === 'fall') {
+    if (fall) {
       // back to the last checkpoint lantern (or the start); the camera jumps there instead of panning through the level
       this.player.body.reset(this.respawn.x, this.respawn.y)
       this.knockUntil = 0
+      this.airIncident = false
       this.cameras.main.centerOn(this.respawn.x, this.respawn.y)
+    } else {
+      this.airIncident = true; this.incidentAt = this.gameTime
+      if (knock) this.knockPlayer(vx, vy, ms)
     }
+    return !sameIncident
   }
 
   gameOver() {
@@ -487,6 +508,7 @@ export default class GameScene extends Phaser.Scene {
     // landing: squash + dust, scaled by how fast we came down
     if (onGround && !this.wasGround && this.lastVy > 160) this.feel.land(this.lastVy, body.center.x, body.bottom)
     this.wasGround = onGround
+    if (onGround && this.gameTime > (this.incidentAt || 0) + 150) this.airIncident = false // landed: the next pit is a new incident
     if (!onGround) this.lastVy = body.velocity.y
     this.feel.lookahead(dt, body.velocity.x, body.velocity.y, this.tall)
     if (this.hazards) this.hazards.update()
@@ -509,7 +531,7 @@ export default class GameScene extends Phaser.Scene {
       e.setFlipX(p.dir > 0)
     })
 
-    if (this.player.y > this.level.killY) this.loseLife('fall')
+    if (this.player.y > this.level.killY) this.damage('fall')
   }
 
   // ---- teardown -------------------------------------------------------------------------

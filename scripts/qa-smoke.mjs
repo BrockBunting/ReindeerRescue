@@ -120,7 +120,7 @@ check('Next level starts level 2', (await ev(() => window.__rr.scene.getScene('G
 await sleep(500)
 
 // ---- game over ----
-await page.evaluate(() => { const g = window.__rr.scene.getScene('Game'); g.lives = 1; g.loseLife('hit') })
+await page.evaluate(() => { const g = window.__rr.scene.getScene('Game'); g.lives = 1; g.invulnUntil = 0; g.damage('enemy') })
 await sleep(1500)
 check('Game Over scene shows', (await active()).includes('GameOver'), JSON.stringify(await active()))
 await shot('06-game-over')
