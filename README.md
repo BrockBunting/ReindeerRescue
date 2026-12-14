@@ -30,6 +30,12 @@ npm run preview      # serve dist/ on http://localhost:4173 to smoke-test the re
 | Jump | Up / W / Space | on-screen ^ button |
 | Pause | Esc or P | II button (top right) |
 | Mute | M (also on the title and pause menus) | menu toggle |
+| Gamepad | left stick / D-pad move, A jump, Start pause; menus: D-pad/stick, A select, B back | - |
+| Debug overlay | F3 or ` (backquote): FPS, frame time, resolution scale, objects, bodies, heap | - |
+
+Menus work with keyboard (arrows/WASD, Enter/Space, Esc), gamepad and pointer; the focused row has a white focus ring and markers.
+**Reduced motion** (Title and Pause menus) turns off screen shake, the hit flash, fades, squash tweens, bobbing presents, the title drift and confetti;
+it defaults to the OS `prefers-reduced-motion` setting and the menu choice is saved.
 
 Collect all presents to finish a level. Jump on a snowman to stomp it (+50); touching one from the side costs a heart
 (3 hearts per level, 1.5 s of invulnerability afterwards). Falling off the world also costs a heart and respawns you at the start.
@@ -46,7 +52,9 @@ try/catch, so private mode or blocked storage just means nothing is saved.
 
 ```
 src/main.jsx, App.jsx        React shell: mounts exactly one Phaser game (lazy import, StrictMode safe)
-src/game/createGame.js       Phaser config: fixed 960x540, Scale.FIT + CENTER_BOTH, Arcade physics, scene list
+src/game/res.js              render-resolution scale RES (1-3) chosen from devicePixelRatio / screen size; ?res=N overrides
+src/game/fx.js, parallax.js, settings.js, input.js   game feel (squash/dust/shake), 3-layer parallax, reduced motion, gamepad reader
+src/game/createGame.js       Phaser config: logical 960x540 rendered at RES x (sharp on hi-DPI), Scale.FIT + CENTER_BOTH, Arcade physics, scene list
 src/game/physics.js          gravity / jump / run constants + reach maths (shared by game, generator, verification)
 src/game/LevelGenerator.js   deterministic seeded level generator (level N is always the same level)
 src/game/assets.js           THE asset manifest: keys, paths, fallbacks, texture normalisation (see ASSETS.md)
@@ -76,8 +84,10 @@ npm run dev &             # (or build + preview) then, with Chrome installed (CH
 npm run qa                # headless Chromium: flow, input, pause, save, soak test, resize, touch, console must be clean + screenshots
 npm run qa:reach          # replays all ~1,250 platform jumps + every present inside the real Phaser engine
 npm run qa:missing-assets # every asset 404s: game must still run
+npm run qa:hidpi          # backing-store size / 16:9 at 1x, 2x, 3x device pixel ratios and a phone viewport
+npm run qa:a11y           # keyboard + (injected fake) gamepad menu navigation, reduced-motion toggle, F3 overlay
 ```
-Screenshots go to `/workspace/screenshots-v5` (override with `OUT=...`; target with `BASE_URL=...`). The QA scripts use the
+Screenshots go to `/workspace/screenshots-v5` (pass 2 set: `/workspace/screenshots-v5/pass2`) (override with `OUT=...`; target with `BASE_URL=...`). The QA scripts use the
 `?debug` URL flag, which exposes the game as `window.__rr`.
 
 ## QA checklist (manual, before a release)
@@ -95,10 +105,14 @@ Screenshots go to `/workspace/screenshots-v5` (override with `OUT=...`; target w
 - [ ] On a touch device: on-screen buttons work with two fingers (run + jump)
 - [ ] Switch tabs and come back: game auto-paused, no huge time jump
 - [ ] Play 10 levels in a row (and restart ~20 times): no slowdown, no growing memory
-- [ ] Delete `public/assets/bgm.mp3` (or any png): the game still starts, with placeholder art / silence
+- [ ] Gamepad (real hardware): menus navigate with D-pad/stick, A selects, B backs out; in game stick moves, A jumps, Start pauses
+- [ ] Open on a retina / 4K display: text and sprites are crisp (not blurry); F3 shows the canvas size and res x2/x3
+- [ ] Toggle Reduced motion: no shake/flash/fades; setting survives a reload
+- [ ] Delete `public/assets/bgm.ogg` and `bgm.mp3` (or any png): the game still starts, with placeholder art / silence
 
 ## Known limits
 
-* The canvas is a fixed 960x540 scaled with CSS (smooth, painted art, so no pixel-art mode); on very large or high-DPI screens it is slightly soft.
-* Level backgrounds are single mirrored parallax layers; a multi-layer parallax needs extra art.
+* The logical canvas is 960x540 but is rendered at up to 3x resolution on hi-DPI screens (RES). Painted art is still limited by the source image resolution.
+* Parallax is 3 layers built from the one background picture (far picture, mid strip, procedural pines); separate layered art would look better.
+* Gamepad support is verified with an injected fake pad only; please try real hardware (see the checklist).
 * Audio is silent until the first click/tap/key (browser autoplay rule); the title screen click satisfies it.

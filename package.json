@@ -12,6 +12,8 @@
     "qa": "node scripts/qa-smoke.mjs",
     "qa:reach": "node scripts/qa-engine-reach.mjs",
     "qa:missing-assets": "node scripts/qa-missing-assets.mjs",
+    "qa:hidpi": "node scripts/qa-hidpi.mjs",
+    "qa:a11y": "node scripts/qa-a11y.mjs",
     "make:bgm": "python3 scripts/make-bgm.py"
   },
   "dependencies": {
