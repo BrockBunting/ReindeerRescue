@@ -312,7 +312,16 @@ export default class HazardSystem {
     const s = this.scene, solids = this.levelSolids()
     this.caveRects = this.level.caves || []
     for (const c of this.caveRects) {
-      s.add.tileSprite(c.x + c.w / 2, c.y + c.h / 2, c.w, c.h, TEX.cavebg).setTileScale(1 / (this.art && s.game.cavebgScale ? s.game.cavebgScale : RES)).setDepth(-5)
+      // backdrop: a grid of plain images of the (baked) backdrop texture. A TileSprite would allocate its own w x h canvas (13 MB for the T6 cave)
+      const k = this.art && s.game.cavebgScale ? s.game.cavebgScale : RES
+      const src = s.textures.get(TEX.cavebg).getSourceImage(), tw = src.width / k, th = src.height / k // tile size in gp
+      for (let ty = c.y; ty < c.y + c.h; ty += th) {
+        for (let tx = c.x; tx < c.x + c.w; tx += tw) {
+          const cw = Math.min(tw, c.x + c.w - tx), ch = Math.min(th, c.y + c.h - ty)
+          const im = s.add.image(tx, ty, TEX.cavebg).setOrigin(0, 0).setScale(1 / k).setDepth(-5)
+          if (cw < tw || ch < th) im.setCrop(0, 0, cw * k, ch * k)
+        }
+      }
       // icicles hang from every ceiling piece that closes the cave (decoration, they never fall in this prototype)
       let x = c.x + 40, seed = 7
       const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
