@@ -145,7 +145,7 @@ check('bgm decoded and playing after first input, single instance', aud.hasFile 
 
 // ---- enemies: patrol 20s of game time on a level that has snowmen; they must never leave their platform ----
 {
-  await page.evaluate(() => { window.__rr.scene.stop('Win'); window.__rr.scene.getScene('Game').scene.restart({ level: 60, score: 0 }) })
+  await page.evaluate(() => { window.__rr.scene.stop('Win'); window.__rr.scene.getScene('Game').scene.restart({ level: 13, score: 0 }) })
   await sleep(1200)
   await shot('12-gameplay-enemies')
   const pat = await page.evaluate(async () => {

@@ -108,7 +108,7 @@ Each band's last level is a **mix** of the band's hazards plus one of the earlie
 
 Generation: levels stay seeded. Bands A–D reuse the existing generator and **add** hazards in post-processing (slots chosen on platforms wide enough for the footprint, never on the start/exit platform); bands E–H use the `ledgeRoute` builder (seeded zig-zag, rise/drop ≤ 80, gap ≤ 70 % reach) and the shaft/cave templates from T5/T6. Every generated level must pass the verifier or is re-seeded.
 
-**What shipped vs. the table (honest deviations):** world widths follow the generator chain (bands B–D are 2000–3500 wide, not 1650–2500); cave levels are ~65–75 % underground (not 40–60 %); thrower cooldowns are 2.8–3.5 s (the verifier needs the room), not down to 2.0; L24 has 2 throwers; some tall levels placed fewer hazards than planned (L14 has no pusher, L16 has 2 throwers); levels 9, 10, 12, 13, 16, 20, 24 use a non-default seed (`levelSeeds.js`). Rotator ramp note: because rotators cost a heart, the verifier needs ≥ 20 % safe timing past every rotator and a blind run (ignoring every telegraph) must expect ≤ 2 hits (3 hearts); all 25 levels pass this. Not implemented: icicle runtime, mouth-fade backdrops, vertical rails.
+**What shipped vs. the table (honest deviations):** world widths follow the generator chain (bands B–D are 2000–3500 wide, not 1650–2500); cave levels are ~65–75 % underground (not 40–60 %); thrower cooldowns are 2.8–3.5 s (the verifier needs the room), not down to 2.0; L24 has 2 throwers and 2 rotators; some tall levels placed fewer hazards than planned (L14 has no pusher, L16 has 2 throwers, L24 has 2 rotators); levels 9, 10, 12, 13, 16, 20, 24 use a non-default seed (`levelSeeds.js`). Rotator ramp note: because rotators cost a heart, the verifier needs ≥ 20 % safe timing past every rotator and a blind run (ignoring every telegraph) must expect ≤ 2 hits (3 hearts); all 25 levels pass this. Not implemented: icicle runtime, mouth-fade backdrops, vertical rails.
 
 ## 5. Reachability and verification
 
@@ -187,4 +187,12 @@ Reconciled numbers: pusher cycle 2.4–3.0 s (you: 2.4–2.7), pusher timings 0.
 
 ## 10. QA status (this branch)
 
-`npm run build` ✔ · `verify:levels` (25 levels) ✔ · `qa:reach` (25 levels, 238 jumps, 0 failures) ✔ · `verify:test-levels` (6 levels) ✔ · `qa:save` ✔ · `qa` smoke ✔ · `qa:hidpi` ✔ · `qa:a11y` ✔ · `qa:missing-assets` ✔ · `qa:v6` (rotator knock, pusher telegraph + push + pit shove, thrower wind-up / flight / splat / 1 heart, checkpoint + kill-plane respawn, vertical camera, cave coverage; zero console errors; v3-blocked fallback verified separately). Screenshots: `/workspace/screenshots-v5/v6-proto/`.
+All on branch dash/v5-fixes, dev server for the engine suites, plus a production build served by vite preview (port 4180, stopped afterwards):
+
+- build OK · verify:levels (25 levels) OK · verify:test-levels (6) OK · qa:reach OK (25 levels, 88 chain jumps + 343 route edges replayed in the engine, 0 failures)
+- qa:damage OK (every source, i-frames, pusher = 0, pit rules, Game Over) · qa:v6 OK (rotator now expects exactly 1 heart) · qa:v6-levels OK at RES 1 (mechanics + band screenshots) and RES 3 (texture memory)
+- qa smoke OK (30 checks incl. soak, zero console errors) · qa:hidpi OK · qa:a11y OK · qa:missing-assets OK · qa:save OK
+- production build: smoke clean (0 console lines) and levels 5, 8, 12, 17, 22, 25 load with zero console errors/warnings/failed requests
+- texture memory (MB, decoded): RES 1 max 18.6, RES 2 max 29.4, RES 3 max 42.0 (budget 50)
+
+Known items (open): (1) the verifier models Arcade's corner behaviour only approximately. Moves that graze a platform corner (head bump on an underside, apex touching a one-way top within the 4 px overlap bias) are flagged 'amb' and avoided when a clean move to the same platform exists; the route tree prefers clean moves. If a level's only route to a platform is a grazing move the engine replay (qa:reach) is the safety net. (2) world ceiling (y = 0) is now part of the jump model. (3) L24 has 2 rotators (plan: 3) and L16 has 2 throwers: both are the blind-run budget (3 hearts) after rotators became a heart source. (4) icicle runtime, mouth-fade backdrops and vertical rails are not built. (5) cave-floor presents on L18/L19/L25 sit about 30 px apart so one pickup can collect two. (6) qa:v6-levels mechanics are only meaningful at RES 1 on software GL; RES 2 runs can flake on timing.
