@@ -245,7 +245,9 @@ await ctx.close() // free the CPU: software GL is slow with two live pages
   // headless software GL can run well under 20 fps when the box is busy, so give the jump up to 3 real touches
   let best = 0
   for (let attempt = 0; attempt < 3 && best <= 60; attempt++) {
-    await tp.waitForTimeout(700) // land / settle first
+    // jump from the open start area (the first platform hangs just above the run-up, so jumping under it would bump the head)
+    await tp.evaluate(() => { const g = window.__rr.scene.getScene('Game'); g.player.body.reset(g.level.startX, g.level.startY); g.player.setVelocity(0, 0) })
+    await tp.waitForTimeout(700) // settle
     const y0 = await tp.evaluate(() => window.__rr.scene.getScene('Game').player.y)
     pt = toPage(960 - 90, 540 - 76)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pt.x, y: pt.y, id: 2 }] })
