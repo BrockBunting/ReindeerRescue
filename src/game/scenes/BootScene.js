@@ -31,6 +31,7 @@ export default class BootScene extends Phaser.Scene {
     if (missing.length && typeof console !== 'undefined') console.info('[assets] using fallback art for:', missing.join(', '))
     this.game.failedAssets = this.failed
     this.game.audio = new AudioManager(this.game)
+    this.scene.launch('Debug') // hidden FPS overlay, toggled with F3 / backquote
     this.scene.start('Title')
   }
 }

@@ -3,6 +3,7 @@ import { W, H, text, heading, createMenu, snow, coverImage, setupCamera } from '
 import { RES } from '../res.js'
 import { ensureBackground } from '../assets.js'
 import { loadSave } from '../storage.js'
+import { isReducedMotion, toggleReducedMotion } from '../settings.js'
 
 export default class TitleScene extends Phaser.Scene {
   constructor() { super('Title') }
@@ -17,7 +18,7 @@ export default class TitleScene extends Phaser.Scene {
     const key = ensureBackground(this, 'bg_night', this.game.failedAssets)
     const bg = coverImage(this, key)
     bg.setScale(bg.scale * 1.08)
-    this.tweens.add({ targets: bg, x: W / 2 + 22, duration: 14000, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
+    if (!isReducedMotion()) this.tweens.add({ targets: bg, x: W / 2 + 22, duration: 14000, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
     this.add.rectangle(W / 2, H / 2, W, H, 0x000814, 0.35)
     snow(this)
 
@@ -37,25 +38,29 @@ export default class TitleScene extends Phaser.Scene {
       {
         label: () => 'Sound: ' + (audio.muted ? 'OFF' : 'ON'),
         onSelect: () => { audio.toggleMute(); audio.sfx('click') }
+      },
+      {
+        label: () => 'Reduced motion: ' + (isReducedMotion() ? 'ON' : 'OFF'),
+        onSelect: () => { toggleReducedMotion(); audio.sfx('click') }
       }
-    ], { y: 225, audio })
+    ], { y: 200, h: 40, gap: 8, audio })
 
     // controls legend
-    const lx = W / 2, ly = 392
-    this.add.rectangle(lx, ly + 36, 700, 118, 0x000814, 0.55).setStrokeStyle(2, 0x6c8ebf)
+    const lx = W / 2, ly = 404
+    this.add.rectangle(lx, ly + 32, 760, 112, 0x000814, 0.55).setStrokeStyle(2, 0x6c8ebf)
     text(this, lx, ly - 6, 'CONTROLS', 16, '#ffd54f', { fontStyle: 'bold' })
     const legend = [
       'Move: arrows or A / D        Jump: Up / W / Space',
-      'Pause: Esc or P        Sound: M        Touch: on-screen buttons',
+      'Pause: Esc or P    Sound: M    Debug FPS: F3    Gamepad: stick / D-pad, A jump, Start pause',
       'Collect every present to finish the level - stomp snowmen from above!'
     ]
-    legend.forEach((l, i) => text(this, lx, ly + 22 + i * 26, l, 16, '#e6f0ff', { strokeThickness: 2 }))
+    legend.forEach((l, i) => text(this, lx, ly + 20 + i * 24, l, 15, '#e6f0ff', { strokeThickness: 2 }))
 
     text(this, W / 2, H - 14, 'Progress: level ' + this.highest + ' of 100 unlocked', 14, '#9db8dd', { strokeThickness: 2 })
 
     this.input.keyboard.on('keydown-M', () => audio.toggleMute())
     audio.startMusic()
-    this.cameras.main.fadeIn(350)
+    if (!isReducedMotion()) this.cameras.main.fadeIn(350)
   }
 
   pick(d) {
@@ -65,6 +70,7 @@ export default class TitleScene extends Phaser.Scene {
 
   play() {
     this.game.audio.sfx('click')
+    if (isReducedMotion()) { this.scene.start('Game', { level: this.selectedLevel, score: 0 }); return }
     this.cameras.main.fadeOut(250)
     this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Game', { level: this.selectedLevel, score: 0 }))
   }

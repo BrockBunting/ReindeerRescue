@@ -1,5 +1,7 @@
 import Phaser from 'phaser'
 import { RES } from './res.js'
+import { readPad } from './input.js'
+import { isReducedMotion } from './settings.js'
 
 export const W = 960
 export const H = 540
@@ -26,27 +28,31 @@ export function panel(scene, w = 560, h = 380, alpha = 0.6) {
 }
 
 /**
- * Vertical keyboard + pointer menu.
- * items: [{ label: string | () => string, onSelect(), onLeft?(), onRight? () }]
- * Returns { setSelected, refresh, destroy }.
+ * Vertical menu driven by keyboard (arrows / WASD / Enter / Space / Esc), gamepad (D-pad or stick, A, B)
+ * and pointer. The focused row gets a thick white focus ring and a marker so it is easy to see.
+ * items: [{ label: string | () => string, onSelect(), onLeft?(), onRight?() }]
+ * options: { onBack } called for Esc / gamepad B.
  */
-export function createMenu(scene, items, { x = W / 2, y = 260, w = 340, h = 46, gap = 12, audio } = {}) {
+export function createMenu(scene, items, { x = W / 2, y = 260, w = 340, h = 46, gap = 12, audio, onBack } = {}) {
   let selected = 0
   const rows = items.map((it, i) => {
     const cy = y + i * (h + gap)
     const bg = scene.add.rectangle(x, cy, w, h, 0x1b2a41, 0.94).setStrokeStyle(2, 0x6c8ebf)
     const label = text(scene, x, cy, '', 22)
     bg.setInteractive({ useHandCursor: true })
-    bg.on('pointerover', () => { selected = i; paint() })
+    bg.on('pointerover', () => { if (selected !== i) { selected = i; paint() } })
     bg.on('pointerdown', pointer => {
       selected = i; paint()
-      if (it.onLeft && pointer.x < x - w / 4) it.onLeft()
-      else if (it.onRight && pointer.x > x + w / 4) it.onRight()
+      if (it.onLeft && pointer.worldX < x - w / 4) it.onLeft()
+      else if (it.onRight && pointer.worldX > x + w / 4) it.onRight()
       else it.onSelect && it.onSelect()
       refresh()
     })
-    return { bg, label, it }
+    return { bg, label, it, cy }
   })
+  const ring = scene.add.rectangle(x, y, w + 12, h + 12).setStrokeStyle(4, 0xffffff, 0.95).setFillStyle(0, 0)
+  const markL = text(scene, x - w / 2 - 22, y, '▶', 20, '#ffd54f')
+  const markR = text(scene, x + w / 2 + 22, y, '◀', 20, '#ffd54f')
 
   function refresh() {
     rows.forEach(r => r.label.setText(typeof r.it.label === 'function' ? r.it.label() : r.it.label))
@@ -57,24 +63,51 @@ export function createMenu(scene, items, { x = W / 2, y = 260, w = 340, h = 46, 
       r.bg.setFillStyle(on ? 0xc41e3a : 0x1b2a41, on ? 1 : 0.94)
       r.bg.setStrokeStyle(2, on ? 0xffd54f : 0x6c8ebf)
     })
+    const cy = rows[selected].cy
+    ring.setY(cy); markL.setY(cy); markR.setY(cy)
   }
   function move(d) {
     selected = (selected + d + rows.length) % rows.length
     paint()
     if (audio) audio.sfx('click')
   }
+  const fire = k => { const it = items[selected]; if (it[k]) { it[k](); refresh() } }
 
   const onKey = ev => {
     const c = ev.code
     if (c === 'ArrowDown' || c === 'KeyS') move(1)
     else if (c === 'ArrowUp' || c === 'KeyW') move(-1)
-    else if (c === 'ArrowLeft' || c === 'KeyA') { const it = items[selected]; if (it.onLeft) { it.onLeft(); refresh() } }
-    else if (c === 'ArrowRight' || c === 'KeyD') { const it = items[selected]; if (it.onRight) { it.onRight(); refresh() } }
-    else if (c === 'Enter' || c === 'Space') { const it = items[selected]; it.onSelect && it.onSelect(); refresh() }
+    else if (c === 'ArrowLeft' || c === 'KeyA') fire('onLeft')
+    else if (c === 'ArrowRight' || c === 'KeyD') fire('onRight')
+    else if (c === 'Enter' || c === 'Space') fire('onSelect')
   }
   scene.input.keyboard.on('keydown', onKey)
-  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.input.keyboard && scene.input.keyboard.off('keydown', onKey))
 
+  // gamepad: edge-triggered with key-repeat for held directions
+  const pad = { x: 0, y: 0, a: false, b: false, hold: 0 }
+  const onUpdate = (t, dt) => {
+    const p = readPad(scene)
+    if (!p) return
+    pad.hold = Math.max(0, pad.hold - dt)
+    const dirChanged = p.x !== pad.x || p.y !== pad.y
+    if ((p.x || p.y) && (dirChanged || pad.hold === 0)) {
+      pad.hold = dirChanged ? 380 : 140
+      if (p.y) move(p.y)
+      else if (p.x < 0) fire('onLeft')
+      else fire('onRight')
+    }
+    if (p.a && !pad.a) fire('onSelect')
+    if (p.b && !pad.b && onBack) onBack()
+    pad.x = p.x; pad.y = p.y; pad.a = p.a; pad.b = p.b
+  }
+  scene.events.on(Phaser.Scenes.Events.UPDATE, onUpdate)
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    scene.events.off(Phaser.Scenes.Events.UPDATE, onUpdate)
+    if (scene.input.keyboard) scene.input.keyboard.off('keydown', onKey)
+  })
+  if (onBack) scene.input.keyboard.on('keydown-ESC', onBack)
+
+  if (!isReducedMotion()) scene.tweens.add({ targets: ring, alpha: 0.45, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
   refresh(); paint()
   return { setSelected(i) { selected = i; paint() }, refresh }
 }

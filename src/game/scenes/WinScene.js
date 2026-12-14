@@ -3,6 +3,7 @@ import { W, H, text, heading, panel, createMenu, setupCamera } from '../ui.js'
 import { RES } from '../res.js'
 import { formatTime } from './LevelCompleteScene.js'
 import { TEX } from '../assets.js'
+import { isReducedMotion } from '../settings.js'
 
 export default class WinScene extends Phaser.Scene {
   constructor() { super('Win') }
@@ -16,7 +17,7 @@ export default class WinScene extends Phaser.Scene {
     panel(this, 600, 440, 0.7)
     // confetti from a single pooled emitter
     this.add.particles(0, 0, TEX.spark, {
-      x: { min: 0, max: W }, y: -10, lifespan: 4500, speedY: { min: 60, max: 150 }, speedX: { min: -40, max: 40 },
+      x: { min: 0, max: W }, y: -10, lifespan: 4500, speedY: { min: 60, max: 150 }, speedX: { min: -40, max: 40 }, emitting: !isReducedMotion(),
       scale: { min: 0.8 / RES, max: 1.8 / RES }, rotate: { min: 0, max: 360 }, frequency: 40,
       tint: [0xffd54f, 0xff5252, 0x69f0ae, 0x40c4ff, 0xffffff], maxAliveParticles: 140
     }).setDepth(0)

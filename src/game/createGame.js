@@ -9,6 +9,7 @@ import PauseScene from './scenes/PauseScene.js'
 import LevelCompleteScene from './scenes/LevelCompleteScene.js'
 import GameOverScene from './scenes/GameOverScene.js'
 import WinScene from './scenes/WinScene.js'
+import DebugScene from './scenes/DebugScene.js'
 
 // Logical resolution 960x540 (16:9), rendered at RES x (see res.js). Scale.FIT letterboxes it into any window and
 // keeps it centred; all UI is drawn in this coordinate space so nothing ever stretches.
@@ -33,9 +34,9 @@ export function createGame(parent) {
       default: 'arcade',
       arcade: { gravity: { y: GRAVITY }, fps: 60, fixedStep: true, debug: false }
     },
-    input: { activePointers: 3 },
+    input: { activePointers: 3, gamepad: true },
     render: { antialias: true, powerPreference: 'high-performance' },
-    scene: [BootScene, TitleScene, GameScene, PauseScene, LevelCompleteScene, GameOverScene, WinScene]
+    scene: [BootScene, TitleScene, GameScene, PauseScene, LevelCompleteScene, GameOverScene, WinScene, DebugScene]
   })
 
   // Test hook for QA / automated screenshots: open the page with ?debug

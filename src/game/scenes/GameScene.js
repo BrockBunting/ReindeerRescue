@@ -12,6 +12,7 @@ import { RES } from '../res.js'
 import { buildParallax } from '../parallax.js'
 import Feel from '../fx.js'
 import { isReducedMotion } from '../settings.js'
+import { readPad } from '../input.js'
 
 const MAX_DT = 50 // ms: clamp so a stalled tab / slow frame can't skip timers or teleport the player
 const INVULN_MS = 1500
@@ -58,6 +59,8 @@ export default class GameScene extends Phaser.Scene {
     this.collected = 0
     this.stomps = 0
     this.wasGround = true
+    this.padA = false
+    this.padStart = false
     this.lastVy = 0
     this.hasJumped = false
     this.reduced = isReducedMotion()
@@ -130,7 +133,7 @@ export default class GameScene extends Phaser.Scene {
     L.presents.forEach(p => {
       const s = this.presents.create(p.x, p.y, TEX.present).setScale(1 / RES).setDepth(2)
       s.refreshBody()
-      this.tweens.add({ targets: s, angle: { from: -6, to: 6 }, duration: 700 + (p.x % 5) * 60, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
+      if (!this.reduced) this.tweens.add({ targets: s, angle: { from: -6, to: 6 }, duration: 700 + (p.x % 5) * 60, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
     })
     this.totalPresents = L.presents.length
 
@@ -379,6 +382,7 @@ export default class GameScene extends Phaser.Scene {
     this.touch.left = this.touch.right = this.touch.jump = false
     this.touchJumpEdge = false
     this.jumpQueued = false
+    this.padA = true; this.padStart = true // ignore buttons still held from the pause menu
   }
 
   // ---- per-frame ------------------------------------------------------------------------
@@ -389,8 +393,14 @@ export default class GameScene extends Phaser.Scene {
     if (this.state === 'complete') return
 
     const body = this.player.body
-    const left = this.cursors.left.isDown || this.keys.a.isDown || this.touch.left
-    const right = this.cursors.right.isDown || this.keys.d.isDown || this.touch.right
+    const pad = readPad(this)
+    if (pad) {
+      if (pad.a && !this.padA) this.jumpQueued = true
+      if (pad.start && !this.padStart) this.pauseGame()
+      this.padA = pad.a; this.padStart = pad.start
+    }
+    const left = this.cursors.left.isDown || this.keys.a.isDown || this.touch.left || (pad && pad.x < 0)
+    const right = this.cursors.right.isDown || this.keys.d.isDown || this.touch.right || (pad && pad.x > 0)
     const jumpPressed = this.jumpQueued || this.touchJumpEdge
     this.jumpQueued = false
     this.touchJumpEdge = false
