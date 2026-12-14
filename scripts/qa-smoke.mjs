@@ -230,7 +230,7 @@ await ctx.close() // free the CPU: software GL is slow with two live pages
   await tp.waitForFunction(() => window.__rr && window.__rr.scene.isActive('Title'), null, { timeout: 15000 })
   const sc = await tp.evaluate(() => { const c = document.querySelector('canvas').getBoundingClientRect(); return { x: c.x, y: c.y, w: c.width, h: c.height } })
   const toPage = (gx, gy) => ({ x: sc.x + gx / 960 * sc.w, y: sc.y + gy / 540 * sc.h })
-  let pt = toPage(480, 225); await tp.touchscreen.tap(pt.x, pt.y) // Play button
+  let pt = toPage(480, 200); await tp.touchscreen.tap(pt.x, pt.y) // Play button
   await tp.waitForFunction(() => window.__rr.scene.isActive('Game'), null, { timeout: 8000 })
   await tp.waitForTimeout(1200)
   const t0 = await tp.evaluate(() => window.__rr.scene.getScene('Game').player.x)
