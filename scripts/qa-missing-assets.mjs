@@ -13,7 +13,7 @@ const pageErrors = []
 const consoleErrors = []
 page.on('pageerror', e => pageErrors.push(e.stack))
 page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) consoleErrors.push(m.text()) })
-await page.route(/\/assets\/.*\.(png|jpg|mp3)(\?.*)?$/, r => r.fulfill({ status: 404, body: 'nope' }))
+await page.route(/\/assets\/.*\.(png|jpg|mp3|ogg)(\?.*)?$/, r => r.fulfill({ status: 404, body: 'nope' }))
 await page.goto(BASE + '/?debug&res=' + (process.env.QA_RES || 1), { waitUntil: 'load' })
 await page.waitForFunction(() => window.__rr && window.__rr.scene.isActive('Title'), null, { timeout: 20000 })
 await page.keyboard.press('Enter')

@@ -31,7 +31,7 @@ export const BACKGROUND_SKY = {
 }
 
 // Optional: the game runs silently if this is missing or can't be decoded.
-export const AUDIO_FILES = { bgm: ['bgm.mp3'] }
+export const AUDIO_FILES = { bgm: ['bgm.ogg', 'bgm.mp3'] } // first playable format wins
 
 // ---- runtime textures (what the game actually uses) ----------------------------------
 export const TEX = {

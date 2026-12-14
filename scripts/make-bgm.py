@@ -117,7 +117,13 @@ out = out / (np.max(np.abs(out)) + 1e-9) * 0.85
 pcm = (out * 32767).astype('<i2')
 
 here = os.path.dirname(os.path.abspath(__file__))
-dest = os.path.join(here, '..', 'public', 'assets', 'bgm.mp3')
-p = subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 's16le', '-ar', str(SR), '-ac', '1', '-i', '-',
-                    '-codec:a', 'libmp3lame', '-b:a', '64k', dest], input=pcm.tobytes())
-sys.exit(p.returncode)
+assets = os.path.join(here, '..', 'public', 'assets')
+# Vorbis/Ogg is the primary file: it decodes sample-exact (no encoder delay), so the loop is gapless.
+# MP3 is the fallback for browsers without Vorbis; its LAME header lets most decoders trim the padding too.
+rc = 0
+for codec, name, extra in [('libvorbis', 'bgm.ogg', ['-q:a', '3']), ('libmp3lame', 'bgm.mp3', ['-b:a', '64k'])]:
+    p = subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 's16le', '-ar', str(SR), '-ac', '1', '-i', '-',
+                        '-codec:a', codec, *extra, os.path.join(assets, name)], input=pcm.tobytes())
+    rc = rc or p.returncode
+print('samples per loop:', len(pcm))
+sys.exit(rc)
