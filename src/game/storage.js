@@ -1,7 +1,7 @@
 // Save data (highest unlocked level, mute). Every access is wrapped: private mode, quota
 // errors or disabled storage must never break the game.
 const KEY = 'reindeer-rescue:save:v1'
-const DEFAULTS = { highestLevel: 1, muted: false, bestScore: 0 }
+const DEFAULTS = { highestLevel: 1, muted: false, bestScore: 0, reducedMotion: null } // null = follow the OS setting
 
 let memory = { ...DEFAULTS } // fallback when localStorage is unavailable
 
@@ -14,7 +14,8 @@ export function loadSave() {
     memory = {
       highestLevel: level,
       muted: data.muted === true,
-      bestScore: Number.isFinite(data.bestScore) ? Math.max(0, data.bestScore) : 0
+      bestScore: Number.isFinite(data.bestScore) ? Math.max(0, data.bestScore) : 0,
+      reducedMotion: typeof data.reducedMotion === 'boolean' ? data.reducedMotion : null
     }
   } catch (e) {
     /* storage unavailable or corrupt: keep in-memory values */

@@ -10,6 +10,8 @@ import { unlockLevel, updateSave, loadSave } from '../storage.js'
 import { W, H, FONT, snow, setupCamera } from '../ui.js'
 import { RES } from '../res.js'
 import { buildParallax } from '../parallax.js'
+import Feel from '../fx.js'
+import { isReducedMotion } from '../settings.js'
 
 const MAX_DT = 50 // ms: clamp so a stalled tab / slow frame can't skip timers or teleport the player
 const INVULN_MS = 1500
@@ -55,7 +57,10 @@ export default class GameScene extends Phaser.Scene {
     this.lives = START_LIVES
     this.collected = 0
     this.stomps = 0
-    this.pose = ''
+    this.wasGround = true
+    this.lastVy = 0
+    this.hasJumped = false
+    this.reduced = isReducedMotion()
     this.touch = { left: false, right: false, jump: false }
 
     this.buildBackground(L)
@@ -69,8 +74,10 @@ export default class GameScene extends Phaser.Scene {
     this.physics.world.setBoundsCollision(true, true, true, false)
     this.cameras.main.setBounds(0, 0, L.worldWidth, L.worldHeight)
     this.cameras.main.startFollow(this.player, true, 0.12, 0.12)
-    this.cameras.main.setDeadzone(80, 60)
-    this.cameras.main.fadeIn(300)
+    this.cameras.main.setDeadzone(60, 70)
+    if (!this.reduced) this.cameras.main.fadeIn(300)
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.afterPhysics, this)
+    this.buildHints()
 
     // effects (single pooled emitter, reused for every burst)
     this.sparks = this.add.particles(0, 0, TEX.spark, {
@@ -140,7 +147,10 @@ export default class GameScene extends Phaser.Scene {
   buildPlayer(L) {
     this.player = this.physics.add.sprite(L.startX, L.startY, TEX.idle).setScale(1 / RES).setDepth(5)
     this.player.setCollideWorldBounds(true)
-    this.setPose(TEX.idle, true)
+    // fixed collision box (the visible skin, see fx.js, never changes it)
+    this.player.body.setSize(PLAYER_BODY_W * RES, PLAYER_BODY_H * RES, false)
+    this.player.body.setOffset(PLAYER_BODY_OFFSET.x * RES, PLAYER_BODY_OFFSET.y * RES)
+    this.feel = new Feel(this, this.player)
     this.physics.add.collider(this.player, this.platforms)
     this.physics.add.collider(this.enemies, this.platforms)
     this.colliders.forEach(g => {
@@ -151,14 +161,9 @@ export default class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.enemies, this.hitEnemy, undefined, this)
   }
 
-  setPose(tex, force) {
-    if (this.pose === tex && !force) return
-    this.pose = tex
-    this.player.setTexture(tex)
-    // changing the frame can reset the body, so re-apply the fixed collision box
-    this.player.body.setSize(PLAYER_BODY_W * RES, PLAYER_BODY_H * RES, false)
-    this.player.body.setOffset(PLAYER_BODY_OFFSET.x * RES, PLAYER_BODY_OFFSET.y * RES)
-  }
+  setPose(tex) { this.feel.setPose(tex) }
+
+  afterPhysics() { if (this.feel) this.feel.sync() }
 
   hudMode(fn) {
     this.hudBuilding = true
@@ -188,6 +193,7 @@ export default class GameScene extends Phaser.Scene {
     const pb = hud(this.add.rectangle(W - 30, 34, 44, 44, 0x000814, 0.6).setStrokeStyle(2, 0x6c8ebf)).setInteractive({ useHandCursor: true })
     hud(this.add.text(W - 30, 34, 'II', { fontFamily: FONT, fontSize: '20px', color: '#fff', fontStyle: 'bold', resolution: RES }).setOrigin(0.5))
     pb.on('pointerdown', () => this.pauseGame())
+    this.hitFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xff2a2a, 1).setAlpha(0).setDepth(d - 1)
     this.banner = this.add.text(W / 2, 150, '', { fontFamily: FONT, fontSize: '54px', fontStyle: 'bold', color: '#ffd54f', stroke: '#0a1628', strokeThickness: 8, resolution: RES })
       .setOrigin(0.5).setDepth(d).setAlpha(0)
   }
@@ -227,6 +233,39 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
+  // ---- level 1 tutorial hints --------------------------------------------------------------
+  buildHints() {
+    this.hints = []
+    if (this.levelNum !== 1) return
+    const touch = this.sys.game.device.input.touch
+    const L = this.level
+    const first = L.platforms[1]
+    const firstPresent = L.presents[0]
+    const mk = (x, y, str, done, when = () => true) => {
+      const t = this.add.text(x, y, str, {
+        fontFamily: FONT, fontSize: '20px', fontStyle: 'bold', color: '#ffffff', stroke: '#0a1628', strokeThickness: 5,
+        align: 'center', resolution: RES
+      }).setOrigin(0.5).setDepth(40).setAlpha(when() ? 1 : 0)
+      this.hints.push({ t, done, when, shown: when(), gone: false })
+    }
+    mk(L.startX + 130, L.startY - 70, touch ? 'Hold < > to run' : 'Arrow keys or A / D to run', () => Math.abs(this.player.x - L.startX) > 70)
+    mk(first.x - first.width / 2 - 60, first.y - 120, touch ? 'Tap ^ to jump' : 'Press Up / W / Space to jump', () => this.hasJumped)
+    mk(firstPresent.x + 40, firstPresent.y - 56, 'Collect every present!', () => this.collected > 0, () => this.hasJumped)
+  }
+
+  updateHints() {
+    for (const h of this.hints) {
+      if (!h.shown && !h.gone && h.when()) {
+        h.shown = true
+        this.tweens.add({ targets: h.t, alpha: 1, duration: this.reduced ? 1 : 300 })
+      }
+      if (!h.gone && h.done()) {
+        h.gone = true
+        this.tweens.add({ targets: h.t, alpha: 0, duration: this.reduced ? 1 : 400 })
+      }
+    }
+  }
+
   // ---- HUD helpers ----------------------------------------------------------------------
   updateHud() {
     this.hudLevel.setText('Level ' + this.levelNum + ' / 100')
@@ -255,7 +294,7 @@ export default class GameScene extends Phaser.Scene {
     const pts = 150 + this.levelNum * 15
     this.score += pts
     this.audio.sfx('collect')
-    this.sparks.explode(12, present.x, present.y)
+    this.sparks.explode(18, present.x, present.y)
     this.popup(present.x, present.y - 20, '+' + pts)
     this.updateHud()
     if (this.collected >= this.totalPresents) this.finishLevel()
@@ -265,12 +304,15 @@ export default class GameScene extends Phaser.Scene {
     if (this.state !== 'playing' || !enemy.active) return
     const pb = player.body, eb = enemy.body
     if (pb.velocity.y > 0 && pb.bottom - eb.top < 24) {
+      this.feel.stomp(enemy)
       enemy.disableBody(true, true)
       player.setVelocityY(-330)
+      this.feel.shake(70, 0.0035)
       this.stomps++
       this.score += 50
       this.audio.sfx('stomp')
-      this.sparks.explode(10, enemy.x, enemy.y)
+      this.sparks.explode(16, enemy.x, enemy.y)
+      this.feel.puff(enemy.x, enemy.body.bottom, 5)
       this.popup(enemy.x, enemy.y - 24, '+50')
       this.updateHud()
     } else if (this.gameTime >= this.invulnUntil) {
@@ -285,11 +327,14 @@ export default class GameScene extends Phaser.Scene {
   loseLife(reason) {
     this.lives--
     this.audio.sfx('hit')
-    this.cameras.main.shake(180, 0.006)
+    this.feel.shake(180, 0.007)
+    if (!this.reduced) { this.hitFlash.setAlpha(0.28); this.tweens.add({ targets: this.hitFlash, alpha: 0, duration: 260 }) }
     this.updateHud()
     if (this.lives <= 0) { this.gameOver(); return }
     this.invulnUntil = this.gameTime + INVULN_MS
-    this.tweens.add({ targets: this.player, alpha: 0.25, duration: 90, yoyo: true, repeat: Math.floor(INVULN_MS / 180) - 1, onComplete: () => this.player.setAlpha(1) })
+    const skin = this.feel.skin
+    if (this.reduced) { skin.setAlpha(0.5); this.time.delayedCall(INVULN_MS, () => skin.setAlpha(1)) } // steady dim instead of blinking
+    else this.tweens.add({ targets: skin, alpha: 0.25, duration: 90, yoyo: true, repeat: Math.floor(INVULN_MS / 180) - 1, onComplete: () => skin.setAlpha(1) })
     if (reason === 'fall') {
       this.player.setPosition(this.level.startX, this.level.startY).setVelocity(0, 0)
     }
@@ -356,8 +401,8 @@ export default class GameScene extends Phaser.Scene {
     this.jumpBuffer = jumpPressed ? JUMP_BUFFER_MS : Math.max(0, this.jumpBuffer - dt)
 
     if (this.gameTime >= this.knockUntil) {
-      if (left && !right) { this.player.setVelocityX(-RUN_SPEED); this.player.setFlipX(true) }
-      else if (right && !left) { this.player.setVelocityX(RUN_SPEED); this.player.setFlipX(false) }
+      if (left && !right) { this.player.setVelocityX(-RUN_SPEED); this.feel.facing = -1 }
+      else if (right && !left) { this.player.setVelocityX(RUN_SPEED); this.feel.facing = 1 }
       else this.player.setVelocityX(0)
     }
 
@@ -366,7 +411,16 @@ export default class GameScene extends Phaser.Scene {
       this.jumpBuffer = 0
       this.coyote = 0
       this.audio.sfx('jump')
+      this.feel.jump(body.center.x, body.bottom)
+      this.hasJumped = true
     }
+
+    // landing: squash + dust, scaled by how fast we came down
+    if (onGround && !this.wasGround && this.lastVy > 160) this.feel.land(this.lastVy, body.center.x, body.bottom)
+    this.wasGround = onGround
+    if (!onGround) this.lastVy = body.velocity.y
+    this.feel.lookahead(dt, body.velocity.x)
+    if (this.hints.length) this.updateHints()
 
     // pose (a two-frame gait while running)
     if (!onGround) this.setPose(TEX.jump)
@@ -391,10 +445,14 @@ export default class GameScene extends Phaser.Scene {
     this.game.events.off(Phaser.Core.Events.BLUR, this.onBlur)
     this.events.off(Phaser.Scenes.Events.RESUME, this.onResume, this)
     this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, this.onAdded)
+    this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.afterPhysics, this)
+    if (this.feel) this.feel.destroy()
+    this.feel = null
     this.tweens.killAll()
     this.time.removeAllEvents()
     this.input.keyboard.removeAllListeners()
     this.parallax = null
+    this.hints = null
     this.popups = null
   }
 }
