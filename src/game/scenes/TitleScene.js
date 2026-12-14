@@ -1,0 +1,69 @@
+import Phaser from 'phaser'
+import { W, H, text, heading, createMenu, snow, coverImage } from '../ui.js'
+import { ensureBackground } from '../assets.js'
+import { loadSave } from '../storage.js'
+
+export default class TitleScene extends Phaser.Scene {
+  constructor() { super('Title') }
+
+  create() {
+    const audio = this.game.audio
+    const save = loadSave()
+    this.highest = save.highestLevel
+    this.selectedLevel = this.highest
+
+    const key = ensureBackground(this, 'bg_night', this.game.failedAssets)
+    const bg = coverImage(this, key)
+    bg.setScale(bg.scale * 1.08)
+    this.tweens.add({ targets: bg, x: W / 2 + 22, duration: 14000, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
+    this.add.rectangle(W / 2, H / 2, W, H, 0x000814, 0.35)
+    snow(this)
+
+    this.add.image(W / 2 - 330, 120, 'spr_idle').setScale(1.9)
+    this.add.image(W / 2 + 330, 120, 'spr_present').setScale(1.8)
+    heading(this, W / 2, 72, 'Reindeer Rescue', 62)
+    text(this, W / 2, 138, "Collect the presents that fell from Santa's sleigh!", 20, '#e6f0ff')
+
+    const hasProgress = this.highest > 1
+    createMenu(this, [
+      { label: () => (hasProgress ? 'Continue  -  Level ' + this.selectedLevel : 'Play'), onSelect: () => this.play() },
+      {
+        label: () => 'Level   <  ' + this.selectedLevel + '  >',
+        onLeft: () => this.pick(-1), onRight: () => this.pick(1),
+        onSelect: () => this.pick(1)
+      },
+      {
+        label: () => 'Sound: ' + (audio.muted ? 'OFF' : 'ON'),
+        onSelect: () => { audio.toggleMute(); audio.sfx('click') }
+      }
+    ], { y: 225, audio })
+
+    // controls legend
+    const lx = W / 2, ly = 392
+    this.add.rectangle(lx, ly + 36, 700, 118, 0x000814, 0.55).setStrokeStyle(2, 0x6c8ebf)
+    text(this, lx, ly - 6, 'CONTROLS', 16, '#ffd54f', { fontStyle: 'bold' })
+    const legend = [
+      'Move: arrows or A / D        Jump: Up / W / Space',
+      'Pause: Esc or P        Sound: M        Touch: on-screen buttons',
+      'Collect every present to finish the level - stomp snowmen from above!'
+    ]
+    legend.forEach((l, i) => text(this, lx, ly + 22 + i * 26, l, 16, '#e6f0ff', { strokeThickness: 2 }))
+
+    text(this, W / 2, H - 14, 'Progress: level ' + this.highest + ' of 100 unlocked', 14, '#9db8dd', { strokeThickness: 2 })
+
+    this.input.keyboard.on('keydown-M', () => audio.toggleMute())
+    audio.startMusic()
+    this.cameras.main.fadeIn(350)
+  }
+
+  pick(d) {
+    const n = this.highest
+    this.selectedLevel = ((this.selectedLevel - 1 + d + n) % n) + 1
+  }
+
+  play() {
+    this.game.audio.sfx('click')
+    this.cameras.main.fadeOut(250)
+    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Game', { level: this.selectedLevel, score: 0 }))
+  }
+}

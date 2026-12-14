@@ -1,229 +1,380 @@
 import Phaser from 'phaser'
-import { generateLevel } from '../LevelGenerator'
+import { generateLevel } from '../LevelGenerator.js'
+import {
+  RUN_SPEED, JUMP_V, COYOTE_MS, JUMP_BUFFER_MS, PLAYER_BODY_W, PLAYER_BODY_H
+} from '../physics.js'
+import {
+  TEX, PLAYER_BODY_OFFSET, ENEMY_CELL, ENEMY_BODY, BACKGROUND_FILES, queueBackground, ensureBackground
+} from '../assets.js'
+import { unlockLevel, updateSave, loadSave } from '../storage.js'
+import { W, H, FONT, text, snow } from '../ui.js'
+
+const PARALLAX = 0.3
+const MAX_DT = 50 // ms: clamp so a stalled tab / slow frame can't skip timers or teleport the player
+const INVULN_MS = 1500
+const KNOCKBACK_MS = 260
+const START_LIVES = 3
+const JUMP_CODES = new Set(['ArrowUp', 'KeyW', 'Space'])
 
 export default class GameScene extends Phaser.Scene {
-  constructor() {
-    super({ key: 'GameScene' })
+  constructor() { super('Game') }
+
+  init(data) {
+    this.levelNum = Math.min(100, Math.max(1, (data && data.level) || 1))
+    this.startScore = (data && data.score) || 0
+    this.level = generateLevel(this.levelNum)
   }
 
   preload() {
-    this.load.image('reindeer_idle', '/assets/reindeer_idle.png')
-    this.load.image('reindeer_run', '/assets/reindeer_run.png')
-    this.load.image('reindeer_jump', '/assets/reindeer_jump.png')
-    this.load.image('present', '/assets/present.png')
-    this.load.image('platform', '/assets/platform.png')
-    this.load.image('enemy', '/assets/enemy.png')
-    this.load.image('bg_night', '/assets/bg_night.jpg')
-    this.load.image('bg_village', '/assets/bg_village.jpg')
-    this.load.image('bg_aurora', '/assets/bg_aurora.jpg')
-
-    // Optional music - place a free Christmas mp3 named bgm.mp3 in public/assets/
-    this.load.audio('bgm', '/assets/bgm.mp3')
+    // only the background this level needs (the rest are fetched when first used)
+    const key = this.level.bgTheme
+    if (!this.textures.exists(key) && BACKGROUND_FILES[key]) {
+      this.load.on('loaderror', f => this.game.failedAssets && this.game.failedAssets.add(f.key))
+      queueBackground(this.load, key)
+    }
   }
 
   create() {
-    this.levelNum = this.registry.get('level') || 1
-    this.onPresentsUpdate = this.registry.get('onPresentsUpdate')
-    this.onScoreUpdate = this.registry.get('onScoreUpdate')
-    this.onLevelComplete = this.registry.get('onLevelComplete')
-    this.onGameOver = this.registry.get('onGameOver')
-
-    this.score = 0
-    this.presentsCollected = 0
-    this.isLevelComplete = false
-    this.isGameOver = false
-    this.lives = 3
-    this.coyoteTime = 0
+    this.audio = this.game.audio
+    const L = this.level
+    this.state = 'playing' // playing | complete | over
+    this.gameTime = 0
+    this.invulnUntil = 0
+    this.knockUntil = 0
+    this.coyote = 0
     this.jumpBuffer = 0
+    this.score = this.startScore
+    this.lives = START_LIVES
+    this.collected = 0
+    this.stomps = 0
+    this.pose = ''
+    this.touch = { left: false, right: false, jump: false }
 
-    const levelData = generateLevel(this.levelNum)
-    this.worldWidth = levelData.worldWidth
-    this.worldHeight = levelData.worldHeight
-    this.bgTheme = levelData.bgTheme
+    this.buildBackground(L)
+    this.buildWorld(L)
+    this.buildPlayer(L)
+    this.buildHud(L)
+    this.buildInput()
 
-    // Background with parallax (single clean layer sized to camera)
-    const camWidth = 960
-    const camHeight = 540
-    this.bg = this.add.image(camWidth / 2, camHeight / 2, this.bgTheme)
-      .setScrollFactor(0.3)
-      .setDepth(-10)
-      .setDisplaySize(camWidth * 1.2, camHeight * 1.2)
-      .setOrigin(0.5, 0.5)
-
-    // Platforms
-    this.platforms = this.physics.add.staticGroup()
-    levelData.platforms.forEach(plat => {
-      const platform = this.platforms.create(plat.x, plat.y, 'platform')
-      platform.setDisplaySize(plat.width, plat.height)
-      platform.refreshBody()
-      platform.setOrigin(0.5, 0.5)
-    })
-
-    // Player
-    this.player = this.physics.add.sprite(levelData.startX, levelData.startY, 'reindeer_idle')
-    this.player.setDisplaySize(55, 55)
-    this.player.setBounce(0.05)
-    this.player.body.setSize(36, 42)
-    this.player.body.setOffset(10, 8)
-    this.physics.add.collider(this.player, this.platforms)
-
-    // Presents
-    this.presents = this.physics.add.group()
-    levelData.presents.forEach(pres => {
-      const present = this.presents.create(pres.x, pres.y, 'present')
-      present.setDisplaySize(36, 36)
-      present.body.setAllowGravity(false)
-    })
-    this.totalPresents = levelData.presents.length
-    this.physics.add.overlap(this.player, this.presents, this.collectPresent, null, this)
-
-    // Enemies that patrol platforms
-    this.enemies = this.physics.add.group()
-    levelData.enemies.forEach(en => {
-      const enemy = this.enemies.create(en.x, en.y, 'enemy')
-      enemy.setDisplaySize(48, 48)
-      enemy.setBounce(0)
-      enemy.body.setAllowGravity(true)
-      enemy.patrolSpeed = en.speed
-      enemy.platformWidth = en.platformWidth
-      enemy.direction = Math.random() > 0.5 ? 1 : -1
-      enemy.startX = en.x
-      enemy.minX = en.x - en.platformWidth / 2 + 20
-      enemy.maxX = en.x + en.platformWidth / 2 - 20
-      this.physics.add.collider(enemy, this.platforms)
-    })
-    this.physics.add.overlap(this.player, this.enemies, this.hitEnemy, null, this)
-
-    // World & Camera
-    this.physics.world.setBounds(0, 0, this.worldWidth, this.worldHeight + 300)
-    this.cameras.main.setBounds(0, 0, this.worldWidth, this.worldHeight)
-    this.cameras.main.startFollow(this.player, true, 0.1, 0.1)
+    // camera + world
+    this.physics.world.setBounds(0, 0, L.worldWidth, L.worldHeight + 300)
+    this.physics.world.setBoundsCollision(true, true, true, false)
+    this.cameras.main.setBounds(0, 0, L.worldWidth, L.worldHeight)
+    this.cameras.main.startFollow(this.player, true, 0.12, 0.12)
     this.cameras.main.setDeadzone(80, 60)
+    this.cameras.main.fadeIn(300)
 
-    // Controls
-    this.cursors = this.input.keyboard.createCursorKeys()
-    this.wasd = this.input.keyboard.addKeys({
-      up: Phaser.Input.Keyboard.KeyCodes.W,
-      left: Phaser.Input.Keyboard.KeyCodes.A,
-      right: Phaser.Input.Keyboard.KeyCodes.D,
-      space: Phaser.Input.Keyboard.KeyCodes.SPACE
-    })
+    // effects (single pooled emitter, reused for every burst)
+    this.sparks = this.add.particles(0, 0, TEX.spark, {
+      lifespan: 520, speed: { min: 70, max: 220 }, scale: { start: 1, end: 0 }, gravityY: 380,
+      tint: [0xffd54f, 0xff5252, 0x69f0ae, 0x40c4ff], emitting: false
+    }).setDepth(50)
 
-    // Music (graceful if file missing)
-    if (this.cache.audio.exists('bgm')) {
-      this.bgm = this.sound.add('bgm', { loop: true, volume: 0.3 })
-      this.bgm.play()
-    }
+    this.flakes = snow(this, 4)
 
-    this.updatePresentsUI()
-    this.updateScoreUI()
+    // lifecycle: listen to the game for focus loss, and ALWAYS unhook in shutdown
+    this.onBlur = () => this.pauseGame()
+    this.game.events.on(Phaser.Core.Events.BLUR, this.onBlur)
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.teardown, this)
+    this.events.on(Phaser.Scenes.Events.RESUME, this.onResume, this)
+
+    this.audio.startMusic()
+    this.showBanner('Level ' + this.levelNum)
+    this.updateHud()
   }
 
-  collectPresent(player, present) {
-    present.destroy()
-    this.presentsCollected++
-    this.score += 150 + this.levelNum * 15
-    this.updatePresentsUI()
-    this.updateScoreUI()
-
-    if (this.presentsCollected >= this.totalPresents && !this.isLevelComplete) {
-      this.isLevelComplete = true
-      if (this.onLevelComplete) this.onLevelComplete()
+  // ---- construction ---------------------------------------------------------------------
+  buildBackground(L) {
+    const key = ensureBackground(this, L.bgTheme, this.game.failedAssets)
+    const src = this.textures.get(key).getSourceImage()
+    // Scale uniformly so the picture exactly fills the 540px view height (no stretching).
+    const scale = H / src.height
+    const tileW = src.width * scale
+    // Mirrored tiles repeat seamlessly; they scroll at PARALLAX of the camera speed.
+    const needed = Math.ceil((L.worldWidth * PARALLAX + W) / tileW) + 1
+    this.bgTiles = []
+    for (let i = 0; i < needed; i++) {
+      const img = this.add.image(i * tileW + tileW / 2, H / 2, key)
+        .setScale(scale).setScrollFactor(PARALLAX, 0).setDepth(-10).setFlipX(i % 2 === 1)
+      this.bgTiles.push(img)
     }
+  }
+
+  buildWorld(L) {
+    this.platforms = this.physics.add.staticGroup()
+    this.colliders = []
+    L.platforms.forEach(p => {
+      if (p.isGround) {
+        const g = this.add.tileSprite(p.x, p.y, p.width, p.height, TEX.ground).setDepth(1)
+        this.physics.add.existing(g, true)
+        this.ground = g
+        this.colliders.push(g)
+      } else {
+        const s = this.platforms.create(p.x, p.y, TEX.platform).setDepth(1)
+        s.setDisplaySize(p.width, p.height).refreshBody()
+      }
+    })
+
+    // presents: static bodies (they never move, no gravity => they can't fall through or float)
+    this.presents = this.physics.add.staticGroup()
+    L.presents.forEach(p => {
+      const s = this.presents.create(p.x, p.y, TEX.present).setDepth(2)
+      this.tweens.add({ targets: s, angle: { from: -6, to: 6 }, duration: 700 + (p.x % 5) * 60, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
+    })
+    this.totalPresents = L.presents.length
+
+    // snowmen patrol their platform (min/max already keep the whole body on the platform)
+    this.enemies = this.physics.add.group({ allowGravity: true, collideWorldBounds: true })
+    L.enemies.forEach(e => {
+      const s = this.enemies.create(e.x, e.y, TEX.enemy).setDepth(3)
+      s.body.setSize(ENEMY_BODY.w, ENEMY_BODY.h).setOffset((ENEMY_CELL.w - ENEMY_BODY.w) / 2, ENEMY_CELL.h - ENEMY_BODY.h)
+      s.body.setMaxVelocity(200, 600)
+      s.patrol = { min: e.minX, max: e.maxX, speed: e.speed, dir: e.direction }
+    })
+  }
+
+  buildPlayer(L) {
+    this.player = this.physics.add.sprite(L.startX, L.startY, TEX.idle).setDepth(5)
+    this.player.setCollideWorldBounds(true)
+    this.setPose(TEX.idle, true)
+    this.physics.add.collider(this.player, this.platforms)
+    this.physics.add.collider(this.enemies, this.platforms)
+    this.colliders.forEach(g => {
+      this.physics.add.collider(this.player, g)
+      this.physics.add.collider(this.enemies, g)
+    })
+    this.physics.add.overlap(this.player, this.presents, this.collectPresent, undefined, this)
+    this.physics.add.overlap(this.player, this.enemies, this.hitEnemy, undefined, this)
+  }
+
+  setPose(tex, force) {
+    if (this.pose === tex && !force) return
+    this.pose = tex
+    this.player.setTexture(tex)
+    // changing the frame can reset the body, so re-apply the fixed collision box
+    this.player.body.setSize(PLAYER_BODY_W, PLAYER_BODY_H, false)
+    this.player.body.setOffset(PLAYER_BODY_OFFSET.x, PLAYER_BODY_OFFSET.y)
+  }
+
+  buildHud() {
+    const d = 900
+    const hud = rect => rect.setScrollFactor(0).setDepth(d)
+    hud(this.add.rectangle(12, 12, 230, 84, 0x000814, 0.6).setOrigin(0).setStrokeStyle(2, 0x6c8ebf))
+    const style = { fontFamily: FONT, fontSize: '17px', color: '#ffffff', stroke: '#0a1628', strokeThickness: 3 }
+    this.hudLevel = hud(this.add.text(24, 20, '', style))
+    this.hudPresents = hud(this.add.text(24, 42, '', style))
+    this.hudScore = hud(this.add.text(24, 64, '', style))
+    this.hudLives = hud(this.add.text(W - 150, 20, '', { ...style, fontSize: '24px', color: '#ff5a6e' })).setOrigin(1, 0)
+    // pause button (also the touch pause)
+    const pb = hud(this.add.rectangle(W - 30, 34, 44, 44, 0x000814, 0.6).setStrokeStyle(2, 0x6c8ebf)).setInteractive({ useHandCursor: true })
+    hud(this.add.text(W - 30, 34, 'II', { fontFamily: FONT, fontSize: '20px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5))
+    pb.on('pointerdown', () => this.pauseGame())
+    this.banner = this.add.text(W / 2, 150, '', { fontFamily: FONT, fontSize: '54px', fontStyle: 'bold', color: '#ffd54f', stroke: '#0a1628', strokeThickness: 8 })
+      .setOrigin(0.5).setScrollFactor(0).setDepth(d).setAlpha(0)
+    // tiny pool of floating "+score" texts
+    this.popups = []
+    for (let i = 0; i < 6; i++) {
+      this.popups.push(this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#fff59d', stroke: '#0a1628', strokeThickness: 4 })
+        .setOrigin(0.5).setDepth(60).setVisible(false))
+    }
+  }
+
+  buildInput() {
+    const kb = this.input.keyboard
+    this.cursors = kb.createCursorKeys()
+    this.keys = kb.addKeys({ w: 'W', a: 'A', d: 'D', space: 'SPACE' })
+    kb.on('keydown-ESC', () => this.pauseGame())
+    kb.on('keydown-P', () => this.pauseGame())
+    kb.on('keydown-M', () => this.audio.toggleMute())
+    // Jump is event driven (not Key.JustDown) so even a very short tap between two frames registers.
+    this.jumpQueued = false
+    kb.on('keydown', ev => { if (!ev.repeat && JUMP_CODES.has(ev.code)) this.jumpQueued = true })
+
+    if (this.sys.game.device.input.touch) {
+      this.input.addPointer(2)
+      const mk = (x, y, r, label, onDown, onUp) => {
+        const c = this.add.circle(x, y, r, 0xffffff, 0.16).setStrokeStyle(3, 0xffffff, 0.5).setScrollFactor(0).setDepth(950).setInteractive()
+        this.add.text(x, y, label, { fontFamily: FONT, fontSize: Math.round(r * 0.8) + 'px', color: '#fff', fontStyle: 'bold' })
+          .setOrigin(0.5).setScrollFactor(0).setDepth(951).setAlpha(0.8)
+        c.on('pointerdown', onDown)
+        c.on('pointerover', p => p.isDown && onDown())
+        c.on('pointerup', onUp)
+        c.on('pointerout', onUp)
+        return c
+      }
+      mk(80, H - 70, 50, '<', () => { this.touch.left = true }, () => { this.touch.left = false })
+      mk(210, H - 70, 50, '>', () => { this.touch.right = true }, () => { this.touch.right = false })
+      mk(W - 90, H - 76, 60, '^', () => { this.touch.jump = true; this.touchJumpEdge = true }, () => { this.touch.jump = false })
+    }
+  }
+
+  // ---- HUD helpers ----------------------------------------------------------------------
+  updateHud() {
+    this.hudLevel.setText('Level ' + this.levelNum + ' / 100')
+    this.hudPresents.setText('Presents ' + this.collected + ' / ' + this.totalPresents)
+    this.hudScore.setText('Score ' + this.score)
+    this.hudLives.setText('\u2665'.repeat(Math.max(0, this.lives)))
+  }
+
+  showBanner(str) {
+    this.banner.setText(str).setAlpha(1)
+    this.tweens.add({ targets: this.banner, alpha: 0, delay: 900, duration: 600 })
+  }
+
+  popup(x, y, str) {
+    const t = this.popups.find(p => !p.visible)
+    if (!t) return
+    t.setText(str).setPosition(x, y).setAlpha(1).setVisible(true)
+    this.tweens.add({ targets: t, y: y - 40, alpha: 0, duration: 700, onComplete: () => t.setVisible(false) })
+  }
+
+  // ---- gameplay events ------------------------------------------------------------------
+  collectPresent(player, present) {
+    if (!present.active || this.state !== 'playing') return
+    present.disableBody(true, true)
+    this.collected++
+    const pts = 150 + this.levelNum * 15
+    this.score += pts
+    this.audio.sfx('collect')
+    this.sparks.explode(12, present.x, present.y)
+    this.popup(present.x, present.y - 20, '+' + pts)
+    this.updateHud()
+    if (this.collected >= this.totalPresents) this.finishLevel()
   }
 
   hitEnemy(player, enemy) {
-    if (this.isGameOver || this.isLevelComplete) return
-    // Stomp if falling on enemy
-    if (player.body.velocity.y > 0 && player.y < enemy.y - 10) {
-      enemy.destroy()
-      player.setVelocityY(-300)
+    if (this.state !== 'playing' || !enemy.active) return
+    const pb = player.body, eb = enemy.body
+    if (pb.velocity.y > 0 && pb.bottom - eb.top < 24) {
+      enemy.disableBody(true, true)
+      player.setVelocityY(-330)
+      this.stomps++
       this.score += 50
-      this.updateScoreUI()
-    } else {
-      this.lives--
-      if (this.lives <= 0) {
-        this.isGameOver = true
-        if (this.onGameOver) this.onGameOver()
-      } else {
-        // Knockback
-        player.setVelocityX(player.x < enemy.x ? -200 : 200)
-        player.setVelocityY(-200)
+      this.audio.sfx('stomp')
+      this.sparks.explode(10, enemy.x, enemy.y)
+      this.popup(enemy.x, enemy.y - 24, '+50')
+      this.updateHud()
+    } else if (this.gameTime >= this.invulnUntil) {
+      this.loseLife('hit')
+      if (this.state === 'playing') {
+        this.knockUntil = this.gameTime + KNOCKBACK_MS
+        player.setVelocity(player.x < enemy.x ? -240 : 240, -240)
       }
     }
   }
 
-  updatePresentsUI() {
-    if (this.onPresentsUpdate) {
-      this.onPresentsUpdate(this.presentsCollected, this.totalPresents)
+  loseLife(reason) {
+    this.lives--
+    this.audio.sfx('hit')
+    this.cameras.main.shake(180, 0.006)
+    this.updateHud()
+    if (this.lives <= 0) { this.gameOver(); return }
+    this.invulnUntil = this.gameTime + INVULN_MS
+    this.tweens.add({ targets: this.player, alpha: 0.25, duration: 90, yoyo: true, repeat: Math.floor(INVULN_MS / 180) - 1, onComplete: () => this.player.setAlpha(1) })
+    if (reason === 'fall') {
+      this.player.setPosition(this.level.startX, this.level.startY).setVelocity(0, 0)
     }
   }
 
-  updateScoreUI() {
-    if (this.onScoreUpdate) {
-      this.onScoreUpdate(this.score)
-    }
+  gameOver() {
+    this.state = 'over'
+    this.player.setVelocity(0, 0)
+    this.audio.sfx('lose')
+    this.time.delayedCall(700, () => {
+      this.scene.launch('GameOver', { level: this.levelNum, score: this.score, startScore: this.startScore })
+      this.scene.pause()
+    })
   }
 
-  update() {
-    if (this.isGameOver || this.isLevelComplete) return
+  finishLevel() {
+    this.state = 'complete'
+    this.player.setVelocityX(0)
+    this.audio.sfx('win')
+    const next = Math.min(100, this.levelNum + 1)
+    unlockLevel(next)
+    if (this.score > loadSave().bestScore) updateSave({ bestScore: this.score })
+    const stats = {
+      level: this.levelNum, score: this.score, startScore: this.startScore, presents: this.totalPresents,
+      stomps: this.stomps, lives: this.lives, timeMs: Math.round(this.gameTime)
+    }
+    this.time.delayedCall(800, () => {
+      this.scene.launch(this.levelNum >= 100 ? 'Win' : 'LevelComplete', stats)
+      this.scene.pause()
+    })
+  }
 
-    const left = this.cursors.left.isDown || this.wasd.left.isDown
-    const right = this.cursors.right.isDown || this.wasd.right.isDown
-    const jump = this.cursors.up.isDown || this.wasd.up.isDown || this.wasd.space.isDown
+  pauseGame() {
+    if (this.state !== 'playing' || this.scene.isPaused() || this.scene.isActive('Pause')) return
+    this.scene.launch('Pause', { level: this.levelNum, startScore: this.startScore })
+    this.scene.pause()
+  }
 
-    if (left) {
-      this.player.setVelocityX(-200)
-      this.player.setFlipX(true)
-      if (this.player.body.touching.down) this.player.setTexture('reindeer_run')
-    } else if (right) {
-      this.player.setVelocityX(200)
-      this.player.setFlipX(false)
-      if (this.player.body.touching.down) this.player.setTexture('reindeer_run')
-    } else {
-      this.player.setVelocityX(0)
-      if (this.player.body.touching.down) this.player.setTexture('reindeer_idle')
+  onResume() {
+    // drop any key state that changed while we were paused so nothing "sticks"
+    this.input.keyboard.resetKeys()
+    this.touch.left = this.touch.right = this.touch.jump = false
+    this.touchJumpEdge = false
+    this.jumpQueued = false
+  }
+
+  // ---- per-frame ------------------------------------------------------------------------
+  update(time, delta) {
+    if (this.state === 'over') return
+    const dt = Math.min(delta, MAX_DT)
+    this.gameTime += dt
+    if (this.state === 'complete') return
+
+    const body = this.player.body
+    const left = this.cursors.left.isDown || this.keys.a.isDown || this.touch.left
+    const right = this.cursors.right.isDown || this.keys.d.isDown || this.touch.right
+    const jumpPressed = this.jumpQueued || this.touchJumpEdge
+    this.jumpQueued = false
+    this.touchJumpEdge = false
+
+    const onGround = body.blocked.down || body.touching.down
+    if (onGround && body.velocity.y >= 0) this.coyote = COYOTE_MS
+    else this.coyote = Math.max(0, this.coyote - dt)
+    this.jumpBuffer = jumpPressed ? JUMP_BUFFER_MS : Math.max(0, this.jumpBuffer - dt)
+
+    if (this.gameTime >= this.knockUntil) {
+      if (left && !right) { this.player.setVelocityX(-RUN_SPEED); this.player.setFlipX(true) }
+      else if (right && !left) { this.player.setVelocityX(RUN_SPEED); this.player.setFlipX(false) }
+      else this.player.setVelocityX(0)
     }
 
-    const onGround = this.player.body.touching.down || this.player.body.blocked.down
-    if (onGround) {
-      this.coyoteTime = 120
-    } else {
-      this.coyoteTime = Math.max(0, this.coyoteTime - this.game.loop.delta)
-    }
-
-    if (jump) {
-      this.jumpBuffer = 120
-    } else {
-      this.jumpBuffer = Math.max(0, this.jumpBuffer - this.game.loop.delta)
-    }
-
-    if (this.jumpBuffer > 0 && this.coyoteTime > 0) {
-      this.player.setVelocityY(-460)
-      this.player.setTexture('reindeer_jump')
+    if (this.jumpBuffer > 0 && this.coyote > 0) {
+      this.player.setVelocityY(-JUMP_V)
       this.jumpBuffer = 0
-      this.coyoteTime = 0
-    } else if (!onGround) {
-      this.player.setTexture('reindeer_jump')
+      this.coyote = 0
+      this.audio.sfx('jump')
     }
 
-    // Enemy patrol
-    this.enemies.getChildren().forEach(enemy => {
-      if (!enemy.active) return
-      enemy.setVelocityX(enemy.patrolSpeed * enemy.direction)
-      if (enemy.x <= enemy.minX) enemy.direction = 1
-      if (enemy.x >= enemy.maxX) enemy.direction = -1
-      enemy.setFlipX(enemy.direction < 0)
+    // pose (a two-frame gait while running)
+    if (!onGround) this.setPose(TEX.jump)
+    else if (body.velocity.x !== 0) this.setPose(Math.floor(this.gameTime / 110) % 2 ? TEX.run : TEX.idle)
+    else this.setPose(TEX.idle)
+
+    // enemy patrol: reverse at the ends of the platform (limits are precomputed per platform)
+    this.enemies.children.iterate(e => {
+      if (!e || !e.active) return
+      const p = e.patrol
+      if (e.x <= p.min) p.dir = 1
+      else if (e.x >= p.max) p.dir = -1
+      e.body.setVelocityX(p.speed * p.dir)
+      e.setFlipX(p.dir > 0)
     })
 
-    // Fall off
-    if (this.player.y > this.worldHeight + 40) {
-      this.isGameOver = true
-      if (this.onGameOver) this.onGameOver()
-    }
+    if (this.player.y > this.level.worldHeight + 40) this.loseLife('fall')
   }
 
-  shutdown() {
-    if (this.bgm) this.bgm.stop()
+  // ---- teardown -------------------------------------------------------------------------
+  teardown() {
+    this.game.events.off(Phaser.Core.Events.BLUR, this.onBlur)
+    this.events.off(Phaser.Scenes.Events.RESUME, this.onResume, this)
+    this.tweens.killAll()
+    this.time.removeAllEvents()
+    this.input.keyboard.removeAllListeners()
+    this.bgTiles = null
+    this.popups = null
   }
 }
