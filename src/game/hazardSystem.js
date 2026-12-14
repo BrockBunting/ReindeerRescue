@@ -212,9 +212,11 @@ export default class HazardSystem {
       e.thrower = { cfg, state: 'idle', readyAt: 0.8 + (cfg.phase || 0), windupEnd: 0, recoverEnd: 0, arm, alert, dir: -1, throws: 0 }
     }
     s.physics.add.overlap(this.player, this.balls, this.onBall, undefined, this)
-    s.physics.add.collider(this.balls, s.platforms, b => this.splatBall(b, true))
-    s.colliders.forEach(c => s.physics.add.collider(this.balls, c, b => this.splatBall(b)))
-    this.solids.forEach(c => s.physics.add.collider(this.balls, c, b => this.splatBall(b)))
+    // Arcade passes (sprite, group member) for a single-object collider, so the ball is whichever argument belongs to the pool
+    const ballOf = (a, c) => (this.balls.contains(a) ? a : c)
+    s.physics.add.collider(this.balls, s.platforms, (a, c) => this.splatBall(ballOf(a, c), true))
+    s.colliders.forEach(c => s.physics.add.collider(this.balls, c, (a, d) => this.splatBall(ballOf(a, d))))
+    this.solids.forEach(c => s.physics.add.collider(this.balls, c, (a, d) => this.splatBall(ballOf(a, d))))
   }
 
   armRot(e, a) { return e.thrower.dir > 0 ? a : Math.PI - a } // a = angle for a right-facing snowman; mirrored for left
@@ -363,6 +365,7 @@ export default class HazardSystem {
       img.body.checkCollision.down = false; img.body.checkCollision.left = false; img.body.checkCollision.right = false
       s.physics.add.collider(this.player, img)
       s.physics.add.collider(s.enemies, img)
+      if (this.balls) s.physics.add.collider(this.balls, img, (a, d) => this.splatBall(this.balls.contains(a) ? a : d))
       this.movers.push({ cfg: m, img })
     }
   }

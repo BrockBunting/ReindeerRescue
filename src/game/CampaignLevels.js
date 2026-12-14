@@ -171,17 +171,17 @@ function classic(n, plan, attempt) {
 
 // ---- route decoration (vertical + shaft routes) -----------------------------------------------------------------------------------------
 // choose ledges for hazards, lanterns and presents; every pick keeps 3 ledges of air to the next one
-function decorateRoute(route, plan, rand, { minIdx = 3, hazards = true, cpIdx = [] } = {}) {
+function decorateRoute(route, plan, rand, { minIdx = 3, hazards = true, cpIdx = [], solids = [] } = {}) {
   const blocked = new Set()
   const n = route.length
   const out = { rotators: [], pushers: [], throwers: [], hosts: [], checkpoints: [] }
   const block = (i, r = 2) => { for (let k = i - r; k <= i + r; k++) blocked.add(k) }
   for (const i of cpIdx) { block(i, 0); out.checkpoints.push(lantern(Math.round(route[i].x), topOf(route[i]))) }
   if (!hazards) return out
-  const pickIdx = ok => {
-    for (const rad of [1, 0]) {
+  const pickIdx = (ok, wide = 1) => {
+    for (const rad of [wide, 1, 0]) {
       const c = []
-      for (let i = minIdx; i < n - 1; i++) if (!blocked.has(i) && ok(route[i]) && (rad === 1 || !cpIdx.includes(i))) c.push(i)
+      for (let i = minIdx; i < n - 1; i++) if (!blocked.has(i) && ok(route[i]) && (rad >= 1 || !cpIdx.includes(i))) c.push(i)
       if (!c.length) continue
       const i = pick(rand, c)
       block(i, rad)
@@ -196,7 +196,8 @@ function decorateRoute(route, plan, rand, { minIdx = 3, hazards = true, cpIdx = 
   shuffle(rand, list)
   for (const h of list) {
     if (h[0] === 'rot') {
-      const i = pickIdx(() => true); if (i < 0) continue
+      const hubFree = p => { const hub = { l: p.x - 24, r: p.x + 24, t: topOf(p) - 94, b: topOf(p) - 46 }; return !solids.some(q => { const b = { l: leftOf(q), r: leftOf(q) + q.width, t: topOf(q), b: topOf(q) + q.height }; return hub.l < b.r && hub.r > b.l && hub.t < b.b && hub.b > b.t }) }
+      const i = pickIdx(hubFree); if (i < 0) continue
       const p = route[i]
       out.rotators.push(rotator(Math.round(p.x), topOf(p) - 70, h[1], h[2], rand() < 0.5 ? 1 : -1, { angle0: +(rand() * 6.28).toFixed(2) })); out.hosts.push(i)
     } else if (h[0] === 'push') {
@@ -205,7 +206,7 @@ function decorateRoute(route, plan, rand, { minIdx = 3, hazards = true, cpIdx = 
       const x = dir > 0 ? leftOf(p) + 28 : leftOf(p) + p.width - 28
       out.pushers.push(pusher(Math.round(x), topOf(p), dir, h[1], { cycle: h[2], phase: +(rand() * h[2]).toFixed(2) })); out.hosts.push(i)
     } else {
-      const i = pickIdx(p => p.width >= 96); if (i < 0) continue
+      const i = pickIdx(p => p.width >= 96, 2); if (i < 0) continue
       const p = route[i]
       out.throwers.push(thrower(Math.round(p.x), topOf(p), { windup: h[1], speed: h[2], cooldown: h[3], phase: +(rand() * 2).toFixed(2) })); out.hosts.push(i)
     }
@@ -228,7 +229,7 @@ function vertical(n, plan, attempt) {
   if (pit) { platforms.push(slab(0, G, pit.l, 80), slab(pit.r, G, W - pit.r, 80)) } else platforms.push(slab(0, G, W, 80))
   platforms.push(...route)
   const cpIdx = plan.cp ? Array.from({ length: plan.cp }, (_, k) => Math.round(len * (k + 1) / (plan.cp + 1))) : []
-  const dec = decorateRoute(route, plan, rand, { minIdx: plan.teach === 'vert' ? Math.floor(len / 2) + 1 : 3, cpIdx })
+  const dec = decorateRoute(route, plan, rand, { minIdx: plan.teach === 'vert' ? Math.floor(len / 2) + 1 : 3, cpIdx, solids: [...platforms] })
   const presents = [present(200, G), present(W - 200, G)]
   for (let i = 1; i < len; i += 3) presents.push(present(route[i].x, topOf(route[i])))
   presents.push(present(route[len - 1].x, topOf(route[len - 1])))
@@ -239,7 +240,8 @@ function vertical(n, plan, attempt) {
   for (const k of sides) for (let tries = 0; tries < 10; tries++) {
     const i = 2 + Math.floor(rand() * (len - 4))
     if (dec.hosts.includes(i)) continue
-    const l = sideLedge([...platforms, ...extra], route[i], rand, 0, 'plat')
+    const hubs = dec.rotators.map(r => ({ x: r.x, y: r.y, width: 64, height: 64 })) // keep rotator hubs clear of the new ledge
+    const l = sideLedge([...platforms, ...extra, ...hubs], route[i], rand, 0, 'plat')
     if (l) { extra.push(l); presents.push(present(l.x, topOf(l))); break }
   }
   platforms.push(...extra)
