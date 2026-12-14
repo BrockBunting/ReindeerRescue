@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { generateLevel } from '../LevelGenerator.js'
+import { MAX_LEVEL, clampLevel } from '../config.js'
 import {
   RUN_SPEED, JUMP_V, COYOTE_MS, JUMP_BUFFER_MS, PLAYER_BODY_W, PLAYER_BODY_H
 } from '../physics.js'
@@ -24,7 +25,7 @@ export default class GameScene extends Phaser.Scene {
   constructor() { super('Game') }
 
   init(data) {
-    this.levelNum = Math.min(100, Math.max(1, (data && data.level) || 1))
+    this.levelNum = clampLevel((data && data.level) || 1)
     this.startScore = (data && data.score) || 0
     this.level = generateLevel(this.levelNum)
   }
@@ -271,7 +272,7 @@ export default class GameScene extends Phaser.Scene {
 
   // ---- HUD helpers ----------------------------------------------------------------------
   updateHud() {
-    this.hudLevel.setText('Level ' + this.levelNum + ' / 100')
+    this.hudLevel.setText('Level ' + this.levelNum + ' / ' + MAX_LEVEL)
     this.hudPresents.setText('Presents ' + this.collected + ' / ' + this.totalPresents)
     this.hudScore.setText('Score ' + this.score)
     this.hudLives.setText('\u2665'.repeat(Math.max(0, this.lives)))
@@ -357,7 +358,7 @@ export default class GameScene extends Phaser.Scene {
     this.state = 'complete'
     this.player.setVelocityX(0)
     this.audio.sfx('win')
-    const next = Math.min(100, this.levelNum + 1)
+    const next = Math.min(MAX_LEVEL, this.levelNum + 1)
     unlockLevel(next)
     if (this.score > loadSave().bestScore) updateSave({ bestScore: this.score })
     const stats = {
@@ -365,7 +366,7 @@ export default class GameScene extends Phaser.Scene {
       stomps: this.stomps, lives: this.lives, timeMs: Math.round(this.gameTime)
     }
     this.time.delayedCall(800, () => {
-      this.scene.launch(this.levelNum >= 100 ? 'Win' : 'LevelComplete', stats)
+      this.scene.launch(this.levelNum >= MAX_LEVEL ? 'Win' : 'LevelComplete', stats)
       this.scene.pause()
     })
   }

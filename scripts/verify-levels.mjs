@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generates all 100 levels and proves every gap, climb, present and enemy is reachable.
+// Generates every level of the campaign (MAX_LEVEL, currently 25) and proves every gap, climb, present and enemy is reachable.
 //
 //   node scripts/verify-levels.mjs        (or: npm run verify:levels)
 //
@@ -9,6 +9,7 @@
 import {
   GRAVITY, JUMP_V, RUN_SPEED, PLAYER_BODY_W, PLAYER_BODY_H, MAX_JUMP_HEIGHT, reach, GROUND_TOP
 } from '../src/game/physics.js'
+import { MAX_LEVEL } from '../src/game/config.js'
 import { generateLevel, PRESENT_OFFSET, ENEMY_H, ENEMY_HALF_W } from '../src/game/LevelGenerator.js'
 
 const DT = 1 / 60
@@ -20,11 +21,13 @@ const box = p => ({ l: p.x - p.width / 2, r: p.x + p.width / 2, t: p.y - p.heigh
 
 // Simulate one full jump: take off at centre x0 from the surface at `bottom0`, holding "right"
 // the whole time. Returns the platform index it lands on (or -1 if it falls out of the level).
-function jumpFrom(x0, bottom0, boxes) {
+// Policy: hold right until the centre is over the target (aimX), then let go - exactly what a player does (and what
+// scripts/qa-engine-reach.mjs replays in the real engine). aimX = Infinity means 'hold right the whole jump'.
+function jumpFrom(x0, bottom0, boxes, aimX = Infinity) {
   let x = x0, bottom = bottom0, vy = -JUMP_V
   for (let f = 0; f < 400; f++) {
     vy += GRAVITY * DT
-    x += RUN_SPEED * DT
+    if (x < aimX) x += RUN_SPEED * DT
     // X resolve: if overlapping a platform horizontally, push back out (we hold right => blocked)
     for (let i = 0; i < boxes.length; i++) {
       const bx = boxes[i]
@@ -55,7 +58,7 @@ function reachable(boxes, src, dst, shiftX = 0, shiftUp = 0) {
   const from = Math.min(s.r, d.l) // centre must stay on the source platform
   const to = Math.max(s.l, d.l - 260)
   for (let x0 = from; x0 >= to; x0 -= 2) {
-    if (jumpFrom(x0, s.t, b2) === dst) return true
+    if (jumpFrom(x0, s.t, b2, d.l + Math.min(14, (d.r - d.l) / 3)) === dst) return true
   }
   return false
 }
@@ -90,7 +93,7 @@ const st = {
 }
 
 const t0 = Date.now()
-for (let lvl = 1; lvl <= 100; lvl++) {
+for (let lvl = 1; lvl <= MAX_LEVEL; lvl++) {
   const L = generateLevel(lvl)
   const again = generateLevel(lvl)
   if (JSON.stringify(L) !== JSON.stringify(again)) fail(lvl, 'generator is not deterministic')
@@ -168,4 +171,4 @@ if (failures.length) {
   failures.slice(0, 40).forEach(f => console.log('  - ' + f))
   process.exit(1)
 }
-console.log('\nOK: all 100 levels are completable with safe margins.')
+console.log('\nOK: all ' + MAX_LEVEL + ' levels are completable with safe margins.')

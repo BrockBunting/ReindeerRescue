@@ -1,6 +1,6 @@
 # Reindeer Rescue
 
-A Christmas platformer for the browser. Guide the reindeer through **100 procedurally generated levels**, collect every present
+A Christmas platformer for the browser. Guide the reindeer through **25 procedurally generated levels**, collect every present
 that fell from Santa's sleigh, stomp (or dodge) the patrolling snowmen, and save Christmas.
 
 Built with **Phaser 3** (game) + **React 18** (thin host) + **Vite 5**.
@@ -43,7 +43,7 @@ Collect all presents to finish a level. Jump on a snowman to stomp it (+50); tou
 ## Game flow
 
 Boot/Preload (loading bar) -> Title (Play / Continue, level select up to your highest unlocked level, sound) -> Game
-<-> Pause (resume, restart, sound, quit) -> Level Complete (stats, next level) or Game Over (try again, title) -> Win screen after level 100.
+<-> Pause (resume, restart, sound, quit) -> Level Complete (stats, next level) or Game Over (try again, title) -> Win screen after level 25.
 
 Progress (highest unlocked level, best score, mute) is stored in `localStorage` under `reindeer-rescue:save:v1` and is wrapped in
 try/catch, so private mode or blocked storage just means nothing is saved.
@@ -74,12 +74,12 @@ Gravity 800 px/s^2, jump speed 460 px/s, run speed 200 px/s, coyote time 120 ms,
 * airtime on level ground 1.15 s => horizontal reach 230 px
 * generator limits: climb <= 85 px (64% of max height), edge gap <= 60-80% of the reach for that climb (never more than 175 px),
   platform widths 80-180 px are taken into account when placing the next platform
-* `npm run verify:levels` regenerates all 100 levels and simulates every jump frame by frame (needs >= 20 px of spare gap and >= 15 px of spare height)
+* `npm run verify:levels` regenerates all 25 levels and simulates every jump frame by frame (needs >= 20 px of spare gap and >= 15 px of spare height)
 
 ## Testing
 
 ```bash
-npm run verify:levels     # pure node: all 100 levels reachable, presents/enemies placed correctly
+npm run verify:levels     # pure node: all 25 levels reachable, presents/enemies placed correctly
 npm run dev &             # (or build + preview) then, with Chrome installed (CHROME=/path if not /usr/bin/google-chrome):
 npm run qa                # headless Chromium: flow, input, pause, save, soak test, resize, touch, console must be clean + screenshots
 npm run qa:reach          # replays all ~1,250 platform jumps + every present inside the real Phaser engine
@@ -99,7 +99,7 @@ Screenshots go to `/workspace/screenshots-v5` (pass 2 set: `/workspace/screensho
 - [ ] Pause with Esc and P: resume, restart level, sound toggle and quit to title all work; the game does not move while paused
 - [ ] Finish a level: stats screen, Next level works, level 2 is then selectable on the title screen (reload the page to check saving)
 - [ ] Lose all hearts: Game Over, Try again and Quit to title work
-- [ ] Jump to level 100 (title level select) and finish it: win screen
+- [ ] Jump to level 25 (title level select) and finish it: win screen. Old saves with a higher level load clamped to 25
 - [ ] Mute on the title screen, reload: still muted
 - [ ] Resize the window / rotate a phone: canvas stays 16:9 and centred, background never stretches, controls readable
 - [ ] On a touch device: on-screen buttons work with two fingers (run + jump)

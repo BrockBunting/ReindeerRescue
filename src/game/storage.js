@@ -1,5 +1,7 @@
 // Save data (highest unlocked level, mute). Every access is wrapped: private mode, quota
 // errors or disabled storage must never break the game.
+import { clampLevel } from './config.js'
+
 const KEY = 'reindeer-rescue:save:v1'
 const DEFAULTS = { highestLevel: 1, muted: false, bestScore: 0, reducedMotion: null } // null = follow the OS setting
 
@@ -10,7 +12,7 @@ export function loadSave() {
     const raw = window.localStorage.getItem(KEY)
     if (!raw) return { ...memory }
     const data = JSON.parse(raw)
-    const level = Number.isFinite(data.highestLevel) ? Math.min(100, Math.max(1, Math.floor(data.highestLevel))) : 1
+    const level = clampLevel(data.highestLevel) // old saves from the 100-level game (or garbage) clamp into 1..MAX_LEVEL
     memory = {
       highestLevel: level,
       muted: data.muted === true,
@@ -35,6 +37,6 @@ export function updateSave(patch) {
 
 export function unlockLevel(level) {
   const cur = loadSave()
-  if (level > cur.highestLevel) return updateSave({ highestLevel: Math.min(100, level) })
+  if (level > cur.highestLevel) return updateSave({ highestLevel: clampLevel(level) })
   return cur
 }

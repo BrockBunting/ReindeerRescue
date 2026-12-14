@@ -1,7 +1,7 @@
 // Procedural, deterministic level generator.
 //
 // Every level is a pure function of its number (seeded PRNG), so "Retry" gives the same
-// level and scripts/verify-levels.mjs can prove that all 100 are completable.
+// level and scripts/verify-levels.mjs can prove that every level of the campaign (MAX_LEVEL) is completable.
 //
 // Reachability rules (see physics.js for the maths):
 //  * a platform may be at most MAX_RISE px above the previous one
@@ -11,6 +11,7 @@
 //  * the gap is computed from the *actual* width of the next platform (the old formula
 //    assumed ~100px, which could put a platform up to 40px further than intended)
 import { GROUND_TOP, GROUND_H, PLATFORM_H, WORLD_H, reach } from './physics.js'
+import { difficultyOf } from './config.js'
 
 export const MAX_RISE = 85 // max climb between consecutive platforms (px, top to top)
 export const MAX_DROP = 120 // max drop between consecutive platforms
@@ -37,7 +38,7 @@ function rng(seed) {
 
 export function generateLevel(levelNum) {
   const rand = rng(levelNum * 7919 + 12345)
-  const difficulty = Math.min(1, (levelNum - 1) / 99)
+  const difficulty = difficultyOf(levelNum) // t = (level-1)/(MAX_LEVEL-1): 0 on level 1, 1 on the last level
 
   const worldHeight = WORLD_H
   const platforms = []
@@ -47,7 +48,7 @@ export function generateLevel(levelNum) {
   const bgThemes = ['bg_night', 'bg_village', 'bg_aurora']
   const bgTheme = bgThemes[(levelNum - 1) % bgThemes.length]
 
-  const numPlatforms = Math.min(5 + Math.floor(levelNum / 5), 18)
+  const numPlatforms = 5 + Math.round(11 * difficulty) // 5 .. 16
   // fraction of the theoretical reach we are willing to ask for (0.60 -> 0.80)
   const gapSafety = 0.6 + 0.2 * difficulty
 
@@ -113,7 +114,7 @@ export function generateLevel(levelNum) {
     if (!presents.some(pr => pr.x === p.x)) presents.push({ x: p.x, y: p.y - PRESENT_OFFSET })
   }
 
-  const worldWidth = Math.max(1300 + levelNum * 30, Math.ceil(lastRight + 300))
+  const worldWidth = Math.max(1300 + Math.round(1000 * difficulty), Math.ceil(lastRight + 300))
 
   platforms.unshift({
     x: worldWidth / 2,

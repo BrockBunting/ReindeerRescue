@@ -14,6 +14,7 @@
     "qa:missing-assets": "node scripts/qa-missing-assets.mjs",
     "qa:hidpi": "node scripts/qa-hidpi.mjs",
     "qa:a11y": "node scripts/qa-a11y.mjs",
+    "qa:save": "node scripts/qa-save.mjs",
     "make:bgm": "python3 scripts/make-bgm.py"
   },
   "dependencies": {

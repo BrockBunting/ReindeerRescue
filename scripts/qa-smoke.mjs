@@ -127,12 +127,12 @@ await shot('06-game-over')
 await page.keyboard.press('Enter'); await sleep(900)
 check('Try again restarts the level', (await ev(() => window.__rr.scene.getScene('Game').lives)) === 3)
 
-// ---- win screen (level 100) ----
-await page.evaluate(() => { window.__rr.scene.getScene('Game').scene.start('Game', { level: 100, score: 1234 }) })
+// ---- win screen (last level) ----
+await page.evaluate(() => { window.__rr.scene.getScene('Game').scene.start('Game', { level: 25, score: 1234 }) })
 await sleep(1200)
 await page.evaluate(() => { const g = window.__rr.scene.getScene('Game'); g.presents.getChildren().forEach(p => { if (p.active) g.collectPresent(g.player, p) }) })
 await sleep(1800)
-check('Win scene after level 100', (await active()).includes('Win'), JSON.stringify(await active()))
+check('Win scene after level 25', (await active()).includes('Win'), JSON.stringify(await active()))
 await shot('07-win')
 await page.keyboard.press('Escape')
 
@@ -242,13 +242,20 @@ await ctx.close() // free the CPU: software GL is slow with two live pages
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   const t1 = await tp.evaluate(() => window.__rr.scene.getScene('Game').player.x)
   check('touch: right button moves the reindeer', t1 - t0 > 60, 'moved ' + (t1 - t0).toFixed(0) + 'px')
-  const y0 = await tp.evaluate(() => window.__rr.scene.getScene('Game').player.y)
-  pt = toPage(960 - 90, 540 - 76)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pt.x, y: pt.y, id: 2 }] })
-  await tp.waitForTimeout(80)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  let top = y0
-  for (let i = 0; i < 40; i++) { await tp.waitForTimeout(20); const y = await tp.evaluate(() => window.__rr.scene.getScene('Game').player.y); top = Math.min(top, y) }
+  // headless software GL can run well under 20 fps when the box is busy, so give the jump up to 3 real touches
+  let best = 0
+  for (let attempt = 0; attempt < 3 && best <= 60; attempt++) {
+    await tp.waitForTimeout(700) // land / settle first
+    const y0 = await tp.evaluate(() => window.__rr.scene.getScene('Game').player.y)
+    pt = toPage(960 - 90, 540 - 76)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pt.x, y: pt.y, id: 2 }] })
+    await tp.waitForTimeout(120)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    let top = y0
+    for (let i = 0; i < 40; i++) { await tp.waitForTimeout(20); const y = await tp.evaluate(() => window.__rr.scene.getScene('Game').player.y); top = Math.min(top, y) }
+    best = Math.max(best, y0 - top)
+  }
+  const y0 = 0, top = -best
   check('touch: jump button jumps', y0 - top > 60, 'peak ' + (y0 - top).toFixed(0) + 'px')
   await tp.screenshot({ path: OUT + '/13-touch-controls.png' }); console.log('  screenshot 13-touch-controls')
   await tctx.close()

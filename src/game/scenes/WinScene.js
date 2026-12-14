@@ -3,6 +3,7 @@ import { W, H, text, heading, panel, createMenu, setupCamera } from '../ui.js'
 import { RES } from '../res.js'
 import { formatTime } from './LevelCompleteScene.js'
 import { TEX } from '../assets.js'
+import { MAX_LEVEL } from '../config.js'
 import { isReducedMotion } from '../settings.js'
 
 export default class WinScene extends Phaser.Scene {
@@ -22,7 +23,7 @@ export default class WinScene extends Phaser.Scene {
       tint: [0xffd54f, 0xff5252, 0x69f0ae, 0x40c4ff, 0xffffff], maxAliveParticles: 140
     }).setDepth(0)
     heading(this, W / 2, 105, 'You saved Christmas!', 46)
-    text(this, W / 2, 160, 'All 100 levels complete', 22, '#e6f0ff')
+    text(this, W / 2, 160, 'All ' + MAX_LEVEL + ' levels complete', 22, '#e6f0ff')
     this.add.image(W / 2, 232, TEX.idle).setScale(1.6 / RES)
     text(this, W / 2, 292, 'Final score: ' + s.score + '      Last level time: ' + formatTime(s.timeMs), 20, '#ffd54f')
     createMenu(this, [

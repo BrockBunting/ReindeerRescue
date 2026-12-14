@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Replays EVERY platform-to-platform jump of all 100 levels inside the real Phaser/Arcade engine
+// Replays EVERY platform-to-platform jump of every campaign level inside the real Phaser/Arcade engine
 // (headless Chromium, frames stepped manually so it runs in seconds) and checks the reindeer lands on
 // the next platform (take off at the very edge, hold right until above the target, then release).
 // This validates scripts/verify-levels.mjs against the actual engine.
@@ -19,11 +19,11 @@ await page.waitForFunction(() => window.__rr && window.__rr.scene.isActive('Titl
 await page.keyboard.press('Enter')
 await page.waitForFunction(() => window.__rr.scene.isActive('Game'), null, { timeout: 10000 })
 
-const MAXL = Number(process.env.MAXL || 100)
+const MAXL = Number(process.env.MAXL || 25)
 const result = await page.evaluate(async (MAXL) => {
   const game = window.__rr
   game.loop.sleep() // we drive the frames ourselves
-  game.renderer.render = () => {} // physics/logic only: skip drawing so 100 levels replay in seconds
+  game.renderer.render = () => {} // physics/logic only: skip drawing so all levels replay in seconds
   const STEP = 1000 / 60
   let now = performance.now()
   const step = n => { for (let i = 0; i < n; i++) { now += STEP; game.step(now, STEP) } }

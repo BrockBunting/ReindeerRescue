@@ -3,6 +3,7 @@ import { W, H, text, heading, createMenu, snow, coverImage, setupCamera } from '
 import { RES } from '../res.js'
 import { ensureBackground } from '../assets.js'
 import { loadSave } from '../storage.js'
+import { MAX_LEVEL } from '../config.js'
 import { isReducedMotion, toggleReducedMotion } from '../settings.js'
 
 export default class TitleScene extends Phaser.Scene {
@@ -56,7 +57,7 @@ export default class TitleScene extends Phaser.Scene {
     ]
     legend.forEach((l, i) => text(this, lx, ly + 20 + i * 24, l, 15, '#e6f0ff', { strokeThickness: 2 }))
 
-    text(this, W / 2, H - 14, 'Progress: level ' + this.highest + ' of 100 unlocked', 14, '#9db8dd', { strokeThickness: 2 })
+    text(this, W / 2, H - 14, 'Progress: level ' + this.highest + ' of ' + MAX_LEVEL + ' unlocked', 14, '#9db8dd', { strokeThickness: 2 })
 
     this.input.keyboard.on('keydown-M', () => audio.toggleMute())
     audio.startMusic()
