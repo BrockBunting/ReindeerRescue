@@ -36,8 +36,9 @@ function rng(seed) {
   }
 }
 
-export function generateLevel(levelNum) {
-  const rand = rng(levelNum * 7919 + 12345)
+// The classic chain generator (bands A-D build on it; CampaignLevels.js adds hazards / templates). variant 0 = the shipped seed.
+export function generateClassic(levelNum, variant = 0) {
+  const rand = rng(levelNum * 7919 + 12345 + variant * 104729)
   const difficulty = difficultyOf(levelNum) // t = (level-1)/(MAX_LEVEL-1): 0 on level 1, 1 on the last level
 
   const worldHeight = WORLD_H
@@ -135,3 +136,6 @@ export function generateLevel(levelNum) {
     bgTheme
   }
 }
+
+// Back-compat name (classic chain only). The game and the verifier use levels.js generateLevel(), which is the full campaign.
+export const generateLevel = generateClassic

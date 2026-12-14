@@ -1,7 +1,12 @@
 #!/usr/bin/env node
-// Generates every level of the campaign (MAX_LEVEL, currently 25) and proves every gap, climb, present and enemy is reachable.
+// Generates every level of the campaign (MAX_LEVEL, currently 25) and proves it is completable:
+//  1. classic chain levels (the generator's platform chain): frame-accurate jump slack on every chain step (gap / height margins), deterministic, no overlaps
+//  2. EVERY level: scripts-independent verifier src/game/verifyLevel.js (reachability incl. one-way ledges + moving platforms, present collection,
+//     hazard timing >= 20 % safe start times, thrower balls as a real constraint, soft locks, blind-run survival with 3 hearts)
 //
-//   node scripts/verify-levels.mjs        (or: npm run verify:levels)
+//   node scripts/verify-levels.mjs                 (npm run verify:levels)  check the seeds in src/game/levelSeeds.js
+//   node scripts/verify-levels.mjs --fix           re-seed every failing level (attempts 1..40) and rewrite levelSeeds.js
+//   node scripts/verify-levels.mjs --only=7,12     only these levels
 //
 // The reachability check is a frame-accurate simulation of the Arcade physics integration
 // (semi-implicit Euler, fixed 1/60 s step, same gravity / jump / run constants as the game,
@@ -10,7 +15,13 @@ import {
   GRAVITY, JUMP_V, RUN_SPEED, PLAYER_BODY_W, PLAYER_BODY_H, MAX_JUMP_HEIGHT, reach, GROUND_TOP
 } from '../src/game/physics.js'
 import { MAX_LEVEL } from '../src/game/config.js'
-import { generateLevel, PRESENT_OFFSET, ENEMY_H, ENEMY_HALF_W } from '../src/game/LevelGenerator.js'
+import { PRESENT_OFFSET, ENEMY_H, ENEMY_HALF_W } from '../src/game/LevelGenerator.js'
+import { generateLevel, seedOf } from '../src/game/levels.js'
+import { verifyLevel } from '../src/game/verifyLevel.js'
+import { planOf } from '../src/game/levelPlan.js'
+import { SEEDS } from '../src/game/levelSeeds.js'
+import { writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 const DT = 1 / 60
 const HW = PLAYER_BODY_W / 2
@@ -85,90 +96,125 @@ function slack(boxes, src, dst, axis) {
 }
 
 // ---- level checks ----------------------------------------------------------------------
-const failures = []
-const fail = (lvl, msg) => failures.push('level ' + lvl + ': ' + msg)
-const st = {
-  levels: 0, platforms: 0, presents: 0, enemies: 0, transitions: 0,
-  maxRise: 0, maxGap: 0, maxDrop: 0, minGapSlack: Infinity, minRiseSlack: Infinity, gapSum: 0, minPresents: Infinity
-}
+const args = process.argv.slice(2)
+const FIX = args.includes('--fix')
+const ONLY = (args.find(a => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean).map(Number)
+const MAX_ATTEMPTS = 40
 
-const t0 = Date.now()
-for (let lvl = 1; lvl <= MAX_LEVEL; lvl++) {
-  const L = generateLevel(lvl)
-  const again = generateLevel(lvl)
-  if (JSON.stringify(L) !== JSON.stringify(again)) fail(lvl, 'generator is not deterministic')
-  st.levels++
+// classic chain checks (platforms[1..chainCount] are the generator's chain; extra ledges / stairs / ground segments come after it)
+function chainChecks(lvl, L, fail, row, S) {
   const plats = L.platforms
   const boxes = plats.map(box)
-  const ground = plats[0]
-  if (!ground.isGround) fail(lvl, 'platform[0] is not the ground')
-  st.platforms += plats.length - 1
-
-  // sanity: no overlaps, inside world, thin enough
-  for (let i = 1; i < boxes.length; i++) {
+  const nChain = L.chainCount ?? plats.length - 1
+  if (!plats[0].isGround) fail('platform[0] is not the ground')
+  for (let i = 1; i <= nChain; i++) {
     const b = boxes[i]
-    if (b.l < 0 || b.r > L.worldWidth - 100) fail(lvl, 'platform ' + i + ' outside world (' + b.l + '..' + b.r + ' / ' + L.worldWidth + ')')
-    if (b.b > GROUND_TOP - PLAYER_BODY_H) fail(lvl, 'platform ' + i + ' leaves no room to walk underneath')
+    if (b.l < 0 || b.r > L.worldWidth - 100) fail('platform ' + i + ' outside world (' + b.l + '..' + b.r + ' / ' + L.worldWidth + ')')
+    if (b.b > GROUND_TOP - PLAYER_BODY_H) fail('platform ' + i + ' leaves no room to walk underneath')
     for (let j = 1; j < i; j++) {
       const c = boxes[j]
-      if (b.l < c.r + 20 && b.r > c.l - 20 && b.t < c.b && b.b > c.t) fail(lvl, 'platforms ' + j + ' and ' + i + ' overlap/touch')
+      if (b.l < c.r + 20 && b.r > c.l - 20 && b.t < c.b && b.b > c.t) fail('platforms ' + j + ' and ' + i + ' overlap/touch')
     }
-    if (plats[i].width < 80 || plats[i].width > 180) fail(lvl, 'platform width out of 80..180')
+    if (plats[i].width < 80 || plats[i].width > 180) fail('platform width out of 80..180')
   }
-
-  // chain: ground -> p1 -> p2 -> ...
-  for (let i = 1; i < plats.length; i++) {
+  for (let i = 1; i <= nChain; i++) {
     const src = i === 1 ? 0 : i - 1
     const gap = i === 1 ? 0 : boxes[i].l - boxes[src].r
     const rise = boxes[src].t - boxes[i].t
-    st.transitions++
-    st.maxRise = Math.max(st.maxRise, rise)
-    st.maxDrop = Math.min(st.maxDrop, rise)
-    if (i > 1) { st.maxGap = Math.max(st.maxGap, gap); st.gapSum += gap }
-    if (rise > MAX_JUMP_HEIGHT * 0.7) fail(lvl, 'climb ' + rise.toFixed(1) + ' too close to jump height')
-    if (i > 1 && gap > reach(rise) * 0.85) fail(lvl, 'gap ' + gap.toFixed(1) + ' > 85% of reach ' + reach(rise).toFixed(1))
+    S.transitions++
+    S.maxRise = Math.max(S.maxRise, rise)
+    S.maxDrop = Math.min(S.maxDrop, rise)
+    if (i > 1) { S.maxGap = Math.max(S.maxGap, gap); S.gapSum += gap }
+    if (rise > MAX_JUMP_HEIGHT * 0.7) fail('climb ' + rise.toFixed(1) + ' too close to jump height')
+    if (i > 1 && gap > reach(rise) * 0.85) fail('gap ' + gap.toFixed(1) + ' > 85% of reach ' + reach(rise).toFixed(1))
     const gs = slack(boxes, src, i, 'x')
     const rs = slack(boxes, src, i, 'y')
-    if (gs < 0) { fail(lvl, 'UNREACHABLE platform ' + i + ' (gap ' + gap.toFixed(1) + ', rise ' + rise.toFixed(1) + ')'); continue }
-    st.minGapSlack = Math.min(st.minGapSlack, gs)
-    st.minRiseSlack = Math.min(st.minRiseSlack, rs)
-    if (gs < MIN_GAP_SLACK) fail(lvl, 'platform ' + i + ' gap slack only ' + gs + 'px')
-    if (rs < MIN_RISE_SLACK) fail(lvl, 'platform ' + i + ' height slack only ' + rs + 'px')
-  }
-
-  // presents: on a platform, resting on its surface, collectable from standing
-  st.presents += L.presents.length
-  st.minPresents = Math.min(st.minPresents, L.presents.length)
-  if (L.presents.length < 3) fail(lvl, 'fewer than 3 presents')
-  for (const pr of L.presents) {
-    const host = plats.findIndex((p, i) => i > 0 && Math.abs(p.x - pr.x) < 0.5 && Math.abs((p.y - PRESENT_OFFSET) - pr.y) < 0.5)
-    if (host < 0) { fail(lvl, 'present at ' + pr.x + ',' + pr.y + ' not on a platform'); continue }
-    const top = boxes[host].t
-    const presentBottom = pr.y + 18 // present is 36px high
-    if (presentBottom < top - 1 || presentBottom > top + 2) fail(lvl, 'present floats/sinks: bottom ' + presentBottom + ' vs top ' + top)
-    // standing body spans [top-44, top]; present spans [bottom-36, bottom] => must overlap
-    if (!(presentBottom - 36 < top && presentBottom > top - PLAYER_BODY_H)) fail(lvl, 'present not overlappable when standing')
-  }
-
-  // enemies: patrol range stays on the platform
-  st.enemies += L.enemies.length
-  for (const en of L.enemies) {
-    const host = plats.findIndex((p, i) => i > 0 && en.minX - ENEMY_HALF_W >= p.x - p.width / 2 - 0.01 && en.maxX + ENEMY_HALF_W <= p.x + p.width / 2 + 0.01)
-    if (host < 0) { fail(lvl, 'enemy patrol leaves its platform'); continue }
-    if (en.maxX - en.minX < 30) fail(lvl, 'enemy patrol range too short')
-    if (Math.abs(en.y + ENEMY_H / 2 - boxes[host].t) > 2) fail(lvl, 'enemy not standing on platform')
+    if (gs < 0) { fail('UNREACHABLE chain platform ' + i + ' (gap ' + gap.toFixed(1) + ', rise ' + rise.toFixed(1) + ')'); continue }
+    S.minGapSlack = Math.min(S.minGapSlack, gs); S.minRiseSlack = Math.min(S.minRiseSlack, rs)
+    row.gs = Math.min(row.gs ?? Infinity, gs); row.rs = Math.min(row.rs ?? Infinity, rs)
+    if (gs < MIN_GAP_SLACK) fail('platform ' + i + ' gap slack only ' + gs + 'px')
+    if (rs < MIN_RISE_SLACK) fail('platform ' + i + ' height slack only ' + rs + 'px')
   }
 }
 
-console.log('LEVELS   %d levels, %d platforms, %d presents (min %d/level), %d enemies, %d jumps simulated  (%d ms)',
-  st.levels, st.platforms, st.presents, st.minPresents, st.enemies, st.transitions, Date.now() - t0)
-console.log('  largest climb %s px (%s%% of jump height) | largest drop %s px | largest edge gap %s px (avg %s)',
-  st.maxRise.toFixed(1), (100 * st.maxRise / MAX_JUMP_HEIGHT).toFixed(0), (-st.maxDrop).toFixed(1), st.maxGap.toFixed(1), (st.gapSum / st.transitions).toFixed(1))
-console.log('  worst-case margins found: gap slack %d px (need >=%d), height slack %d px (need >=%d)',
-  st.minGapSlack, MIN_GAP_SLACK, st.minRiseSlack, MIN_RISE_SLACK)
+// presents / enemies sanity that holds for every level
+function sanity(L, fail) {
+  const plats = L.platforms
+  const boxes = plats.map(box)
+  if (L.presents.length < 3) fail('fewer than 3 presents')
+  for (const pr of L.presents) {
+    if (pr.floating) continue
+    const host = plats.findIndex(p => Math.abs(p.x - pr.x) < 0.5 && Math.abs((p.y - (p.height === 13 ? 6.5 : p.height / 2)) - pr.y - 0) < 400 && boxes[plats.indexOf(p)].l - 1 <= pr.x && boxes[plats.indexOf(p)].r + 1 >= pr.x && Math.abs(boxes[plats.indexOf(p)].t - (pr.y + 18)) < 3)
+    const any = boxes.some(b => pr.x >= b.l - 18 && pr.x <= b.r + 18 && Math.abs(b.t - (pr.y + 18)) < 3)
+    if (host < 0 && !any) fail('present at ' + pr.x + ',' + pr.y + ' is not resting on a platform (and not marked floating)')
+  }
+  for (const en of L.enemies) {
+    const host = plats.findIndex((p, i) => i > 0 && en.minX - ENEMY_HALF_W >= p.x - p.width / 2 - 0.01 && en.maxX + ENEMY_HALF_W <= p.x + p.width / 2 + 0.01)
+    if (host < 0) { fail('enemy patrol leaves its platform'); continue }
+    if (en.maxX - en.minX < 30) fail('enemy patrol range too short')
+    if (Math.abs(en.y + ENEMY_H / 2 - boxes[host].t) > 2) fail('enemy not standing on platform')
+  }
+}
+
+const newStats = () => ({ transitions: 0, maxRise: 0, maxGap: 0, maxDrop: 0, minGapSlack: Infinity, minRiseSlack: Infinity, gapSum: 0 })
+const st = newStats()
+
+function checkLevel(lvl, attempt) {
+  const t0 = Date.now()
+  const L = generateLevel(lvl, attempt)
+  const fails = []
+  const fail = m => fails.push('level ' + lvl + ': ' + m)
+  const row = { lvl, attempt, band: L.band, size: L.worldWidth + 'x' + L.worldHeight }
+  if (JSON.stringify(L) !== JSON.stringify(generateLevel(lvl, attempt))) fail('generator is not deterministic')
+  const S = newStats()
+  if (planOf(lvl).tpl === 'classic') chainChecks(lvl, L, fail, row, S)
+  sanity(L, fail)
+  const v = verifyLevel(L, { label: String(lvl) })
+  v.failures.forEach(f => fails.push('level ' + lvl + ': ' + f.replace(/^L\d+ /, '')))
+  Object.assign(row, { plats: L.platforms.length, presents: L.presents.length, hz: v.stats.hazards, cave: v.stats.cave, minTimed: v.stats.minTimed, minThrow: v.stats.minThrow, blind: v.stats.blind, mpEdges: v.stats.mpEdges, timed: v.stats.timedEdges, ms: Date.now() - t0 })
+  return { L, fails, row, notes: v.notes, S }
+}
+
+const t0 = Date.now()
+const levels = Array.from({ length: MAX_LEVEL }, (_, i) => i + 1).filter(n => !ONLY.length || ONLY.includes(n))
+const rows = [], failures = [], newSeeds = { ...SEEDS }
+let totals = { platforms: 0, presents: 0, enemies: 0 }
+for (const lvl of levels) {
+  let attempt = seedOf(lvl)
+  let res = checkLevel(lvl, attempt)
+  if (res.fails.length && FIX) {
+    console.log('level ' + lvl + ' attempt ' + attempt + ' fails (' + res.fails[0].replace('level ' + lvl + ': ', '') + ') - searching a seed')
+    for (let a = 0; a <= MAX_ATTEMPTS && res.fails.length; a++) { if (a === attempt) continue; const r2 = checkLevel(lvl, a); if (!r2.fails.length) { res = r2; attempt = a } }
+    if (!res.fails.length) { newSeeds[lvl] = attempt; console.log('  -> attempt ' + attempt + ' passes') }
+  }
+  rows.push(res.row)
+  { const S = res.S; st.transitions += S.transitions; st.maxRise = Math.max(st.maxRise, S.maxRise); st.maxGap = Math.max(st.maxGap, S.maxGap); st.maxDrop = Math.min(st.maxDrop, S.maxDrop); st.minGapSlack = Math.min(st.minGapSlack, S.minGapSlack); st.minRiseSlack = Math.min(st.minRiseSlack, S.minRiseSlack); st.gapSum += S.gapSum }
+  res.fails.forEach(f => failures.push(f))
+  totals.platforms += res.L.platforms.length; totals.presents += res.L.presents.length; totals.enemies += res.L.enemies.length
+  if (process.env.VERBOSE) res.notes.forEach(n => console.log('  note: ' + n))
+}
+if (FIX && ONLY.length) console.log('SEEDS ' + JSON.stringify(Object.fromEntries(levels.map(l => [l, newSeeds[l] || 0]))))
+if (FIX && !ONLY.length) {
+  const body = Object.entries(newSeeds).filter(([, v]) => v).sort((a, b) => a[0] - b[0]).map(([k, v]) => '  ' + k + ': ' + v).join(',\n')
+  writeFileSync(fileURLToPath(new URL('../src/game/levelSeeds.js', import.meta.url)), '// Attempt (re-seed) per level: written by  node scripts/verify-levels.mjs --fix . Attempt 0 is the default.\nexport const SEEDS = {\n' + body + '\n}\n')
+}
+
+const pct = v => (v === undefined || v === null || v >= 1 ? '  -' : String(Math.round(v * 100)).padStart(3))
+console.log('LEVEL BAND SIZE        PLATS PRES HAZARDS      GAPSL HGTSL  MINSAFE% THROW% BLIND  MPLAT  ms')
+for (const r of rows) {
+  console.log(String(r.lvl).padStart(4) + '  ' + r.band + '    ' + r.size.padEnd(11) + ' ' + String(r.plats).padStart(4) + ' ' + String(r.presents).padStart(4) + ' ' + String(r.hz).padEnd(13) +
+    (r.gs !== undefined ? String(r.gs).padStart(5) + String(r.rs).padStart(6) : '    -     -') + '  ' + pct(r.minTimed).padStart(8) + ' ' + pct(r.minThrow).padStart(6) + '  ' + (r.blind ? r.blind.toFixed(2) : '0.00').padStart(5) + '  ' + String(r.mpEdges || 0).padStart(5) + ' ' + String(r.ms).padStart(5) + (r.attempt ? '  (attempt ' + r.attempt + ')' : ''))
+}
+console.log('\nLEVELS   %d levels, %d platforms, %d presents, %d patrol snowmen, %d chain jumps simulated  (%d ms)',
+  rows.length, totals.platforms, totals.presents, totals.enemies, st.transitions, Date.now() - t0)
+if (st.transitions) {
+  console.log('  chain levels: largest climb %s px (%s%% of jump height) | largest drop %s px | largest edge gap %s px',
+    st.maxRise.toFixed(1), (100 * st.maxRise / MAX_JUMP_HEIGHT).toFixed(0), (-st.maxDrop).toFixed(1), st.maxGap.toFixed(1))
+  console.log('  worst-case margins found: gap slack %d px (need >=%d), height slack %d px (need >=%d)', st.minGapSlack, MIN_GAP_SLACK, st.minRiseSlack, MIN_RISE_SLACK)
+}
 if (failures.length) {
   console.log('\nFAILED (' + failures.length + '):')
   failures.slice(0, 40).forEach(f => console.log('  - ' + f))
   process.exit(1)
 }
-console.log('\nOK: all ' + MAX_LEVEL + ' levels are completable with safe margins.')
+console.log('\nOK: all ' + levels.length + ' levels are completable with safe margins (hazard moves >= 20% safe, blind runs survive with 3 hearts).')

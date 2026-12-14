@@ -85,17 +85,28 @@ function throwSafe(level, path, blockers) {
   return safe / N
 }
 
-// run the whole platform at full speed, either direction (worst case for walking through a hazard zone)
-function walkSafe(level, box, blockers) {
-  const best = []
-  for (const dir of [1, -1]) {
-    const path = []
-    const x0 = dir > 0 ? box.l : box.r
-    const n = Math.ceil((box.r - box.l) / (200 * DT))
-    for (let i = 0; i <= n; i++) path.push([x0 + dir * Math.min(i * 200 * DT, box.r - box.l), box.t])
-    best.push(Math.min(hazardSafe(level, path, 0), throwSafe(level, path, blockers)))
+// Walking a platform in a hazard zone. Rotators / pushers: each zone is judged on its own (a player waits between zones), a run through one
+// zone at full speed, either direction, must have >= MIN_SAFE safe start times. Throwers: the whole platform is one run (their balls follow you).
+function walkRun(box, dir, a, b) {
+  const lo = Math.max(box.l, a), hi = Math.min(box.r, b)
+  const path = []
+  const x0 = dir > 0 ? lo : hi
+  const n = Math.ceil((hi - lo) / (200 * DT))
+  for (let i = 0; i <= n; i++) path.push([x0 + dir * Math.min(i * 200 * DT, hi - lo), box.t])
+  return path
+}
+function walkSafe(level, box, blockers, envs, sense) {
+  let worst = 1
+  for (const e of envs) {
+    if (!(box.r > e.l && box.l < e.r && box.t - PLAYER_BODY_H < e.b && box.t > e.t)) continue
+    const f = Math.max(...[1, -1].map(dir => hazardSafe(level, walkRun(box, dir, e.l - 30, e.r + 30), 0)))
+    worst = Math.min(worst, f)
   }
-  return Math.max(...best)
+  if (sense) {
+    const f = Math.max(...[1, -1].map(dir => throwSafe(level, walkRun(box, dir, box.l, box.r), blockers)))
+    worst = Math.min(worst, f)
+  }
+  return worst
 }
 
 /**
@@ -282,7 +293,7 @@ export function verifyLevel(level, { verbose = false, label = String(level.id ||
     const inEnv = env.some(e => b.r > e.l && b.l < e.r && b.t - PLAYER_BODY_H < e.b && b.t > e.t)
     const inSense = sense.some((sb, k) => b.r > throwers[k].x - THROWER.SENSE_X && b.l < throwers[k].x + THROWER.SENSE_X && Math.abs(b.t - throwerBottom(throwers[k])) < THROWER.SENSE_Y)
     if (!inEnv && !inSense) return
-    const f = walkSafe(lv, b, blockers)
+    const f = walkSafe(lv, b, blockers, env, inSense)
     if (f < 1) { walkFlagged++; if (verbose) console.log('    walk ' + label2(i) + ' safe ' + Math.round(f * 100) + '%') }
     if (f < MIN_SAFE) {
       if (b.r - b.l >= 300) fail('walking along ' + label2(i) + ' has only ' + Math.round(f * 100) + '% safe start times (a long traversal)')

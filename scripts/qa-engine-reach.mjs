@@ -1,10 +1,15 @@
 #!/usr/bin/env node
-// Replays EVERY platform-to-platform jump of every campaign level inside the real Phaser/Arcade engine
-// (headless Chromium, frames stepped manually so it runs in seconds) and checks the reindeer lands on
-// the next platform (take off at the very edge, hold right until above the target, then release).
-// This validates scripts/verify-levels.mjs against the actual engine.
+// Replays jumps of every campaign level inside the real Phaser/Arcade engine (headless Chromium, frames stepped manually so it
+// runs in seconds) and checks the reindeer lands where the verifier says it does:
+//  1. classic chain levels: EVERY consecutive platform-to-platform jump (take off at the very edge, hold right until above the target, release)
+//  2. every level: the verifier's route (src/game/verifyLevel.js): each tree edge that needs no hazard timing and no moving platform, replayed
+//     with the exact takeoff x, direction and hold frames the verifier found (walk-offs, one-way shelves, shaft ledges, jumps in both directions)
+//  3. every present that is collected by standing is collected in the engine
+// This validates scripts/verify-levels.mjs + verifyLevel.js against the actual engine.
 //   BASE_URL=http://localhost:3000 node scripts/qa-engine-reach.mjs
 import { chromium } from 'playwright-core'
+import { generateLevel } from '../src/game/levels.js'
+import { verifyLevel } from '../src/game/verifyLevel.js'
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000'
 const CHROME = process.env.CHROME || '/usr/bin/google-chrome'
@@ -20,7 +25,11 @@ await page.keyboard.press('Enter')
 await page.waitForFunction(() => window.__rr.scene.isActive('Game'), null, { timeout: 10000 })
 
 const MAXL = Number(process.env.MAXL || 25)
-const result = await page.evaluate(async (MAXL) => {
+const MINL = Number(process.env.MINL || 1)
+// the verifier's routes, computed here (node) and replayed in the page
+const routes = {}
+for (let n = MINL; n <= MAXL; n++) routes[n] = verifyLevel(generateLevel(n), { label: String(n) }).route.map(e => ({ src: e.src, dst: e.dst, x0: e.x0, dir: e.dir, jump: e.jump, hold: e.hold, sb: e.srcBox, db: e.dstBox }))
+const result = await page.evaluate(async ([MAXL, MINL, routes]) => {
   const game = window.__rr
   game.loop.sleep() // we drive the frames ourselves
   game.renderer.render = () => {} // physics/logic only: skip drawing so all levels replay in seconds
@@ -29,34 +38,39 @@ const result = await page.evaluate(async (MAXL) => {
   const step = n => { for (let i = 0; i < n; i++) { now += STEP; game.step(now, STEP) } }
   const out = { levels: 0, jumps: 0, failures: [], enemyLevels: 0 }
 
-  for (let lvl = 1; lvl <= MAXL; lvl++) {
+  for (let lvl = MINL; lvl <= MAXL; lvl++) {
     let g = game.scene.getScene('Game')
     g.scene.restart({ level: lvl, score: 0 })
-    for (let t = 0; t < 200; t++) {
+    for (let t = 0; t < 900; t++) {
       step(1)
       g = game.scene.getScene('Game')
       if (g.level && g.level.platforms && g.levelNum === lvl && g.player && g.state === 'playing' && g.sys.settings.status === 5) break
-      await new Promise(r => setTimeout(r, 5))
+      await new Promise(r => setTimeout(r, 15))
     }
     if (g.levelNum !== lvl) { out.failures.push('level ' + lvl + ' did not load'); continue }
     out.levels++
     // the scenery must not interfere with a pure reachability test
     g.enemies.getChildren().forEach(e => e.disableBody(true, true))
+    g.hazards.state = g.hazards.state // (hazards stay live: route edges are the ones that are safe at every start time)
     g.totalPresents = 99999
     g.invulnUntil = 1e12
 
     const plats = g.level.platforms
     // present collection at standing height on every present
     for (const pr of g.level.presents) {
-      const host = plats.find((pl, k) => k > 0 && Math.abs(pl.x - pr.x) < 0.5)
+      if (pr.floating) continue
+      const host = plats.find(pl => pr.x >= pl.x - pl.width / 2 - 1 && pr.x <= pl.x + pl.width / 2 + 1 && Math.abs(pl.y - pl.height / 2 - (pr.y + 18)) < 3)
+      if (!host) continue // on a pusher block / guarded: covered by the verifier
       const top = host.y - host.height / 2
       g.player.body.reset(pr.x, top - 33)
+      g.hazards && (g.invulnUntil = 1e12)
       g.player.setVelocity(0, 0)
       const before = g.collected
       step(6)
       if (g.collected !== before + 1) out.failures.push('level ' + lvl + ' present at ' + pr.x + ' not collected when standing on its platform')
     }
-    for (let i = 2; i < plats.length; i++) {
+    const nChain = g.level.chainCount !== undefined ? g.level.chainCount : (g.level.rotators || []).length + (g.level.pushers || []).length + (g.level.throwers || []).length ? 0 : plats.length - 1
+    for (let i = 2; i <= nChain; i++) {
       const src = plats[i - 1], dst = plats[i]
       const srcTop = src.y - src.height / 2, dstTop = dst.y - dst.height / 2
       const p = g.player
@@ -86,12 +100,38 @@ const result = await page.evaluate(async (MAXL) => {
       out.jumps++
       if (!ok || !landed0) out.failures.push('level ' + lvl + ' platform ' + i + (landed0 ? '' : ' (could not stand on source)'))
     }
+    // the verifier's route edges (no timing needed): exact takeoff, direction and hold from the sim
+    for (const e of routes[lvl] || []) {
+      const p = g.player
+      p.body.reset(e.x0, e.sb.t - 33)
+      p.setVelocity(0, 0)
+      g.touch.left = g.touch.right = false
+      step(20)
+      const stood = p.body.blocked.down || p.body.touching.down
+      if (e.jump) g.touchJumpEdge = true
+      let ok = false
+      for (let f = 0; f < 400; f++) {
+        g.touch.right = f < e.hold && e.dir > 0
+        g.touch.left = f < e.hold && e.dir < 0
+        step(1)
+        const b = p.body
+        const grounded = b.blocked.down || b.touching.down
+        if (f > 3 && grounded && b.velocity.y === 0) {
+          const cx = b.center.x
+          if (Math.abs(b.bottom - e.db.t) < 1.5 && cx >= e.db.l - 1 && cx <= e.db.r + 1) ok = true
+          break
+        }
+      }
+      g.touch.right = g.touch.left = false
+      out.routeEdges = (out.routeEdges || 0) + 1
+      if (!ok || !stood) out.failures.push('level ' + lvl + ' route edge ' + e.src + '->' + e.dst + (stood ? '' : ' (could not stand on source)') + ' at x0=' + Math.round(e.x0))
+    }
   }
   game.loop.wake()
   return out
-}, MAXL)
+}, [MAXL, MINL, routes])
 await browser.close()
-console.log('levels replayed:', result.levels, ' jumps replayed in engine:', result.jumps)
+console.log('levels replayed:', result.levels, ' chain jumps replayed in engine:', result.jumps, ' verifier route edges replayed:', result.routeEdges || 0)
 console.log('failures:', result.failures.length)
 result.failures.slice(0, 30).forEach(f => console.log('  - ' + f))
 if (errors.length) console.log('page errors:', errors)

@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { generateLevel } from '../LevelGenerator.js'
+import { generateLevel } from '../levels.js'
 import { MAX_LEVEL, clampLevel } from '../config.js'
 import { getTestLevel } from '../TestLevels.js'
 import HazardSystem from '../hazardSystem.js'

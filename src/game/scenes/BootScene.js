@@ -36,7 +36,9 @@ export default class BootScene extends Phaser.Scene {
     // dev-only prototype levels: /?debug&test=N jumps straight into test level N (see TestLevels.js, docs/DESIGN_PLAN_v6.md)
     const q = typeof window !== 'undefined' ? window.location.search : ''
     const test = /[?&]debug\b/.test(q) ? Number((/[?&]test=(\d+)/.exec(q) || [])[1]) : 0
+    const lvl = /[?&]debug\b/.test(q) ? Number((/[?&]lvl=(\d+)/.exec(q) || [])[1]) : 0 // debug only: /?debug&lvl=N starts campaign level N
     if (test > 0 && getTestLevel(test)) this.scene.start('Game', { test, level: 1, score: 0 })
+    else if (lvl > 0) this.scene.start('Game', { level: lvl, score: 0 })
     else this.scene.start('Title')
   }
 }
