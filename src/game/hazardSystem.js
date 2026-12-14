@@ -8,7 +8,7 @@ import { GRAVITY, PLAYER_BODY_W } from './physics.js'
 import { ENEMY_CELL, ENEMY_BODY } from './assets.js'
 import {
   ROTATOR, PUSHER, THROWER, rotatorAngle, rotatorHit, rotatorKnock, rotatorLength, pusherState, pusherHeadBox, pusherSolidBox,
-  boxesOverlap, aimThrow
+  boxesOverlap, aimThrow, MPLAT, mplatX
 } from './hazards.js'
 import { isReducedMotion } from './settings.js'
 import { TEX3, cavebgKey } from './v3art.js'
@@ -28,12 +28,14 @@ export default class HazardSystem {
     this.throwers = []
     this.checkpoints = []
     this.solids = [] // extra static solids (pusher blocks) for the scene's colliders
+    this.movers = [] // moving platforms (physics images the scene collides with)
     this.balls = null
     this.buildFxPools()
     this.buildRotators()
     this.buildPushers()
     this.buildThrowers()
     this.buildCheckpoints()
+    this.buildMplatforms()
     this.buildCaves()
   }
 
@@ -339,6 +341,40 @@ export default class HazardSystem {
     }
   }
 
+  // ---- moving platforms (96 gp, one-way, on a rail) ----------------------------------------------------------------------------
+  buildMplatforms() {
+    const s = this.scene
+    for (const m of this.level.mplatforms || []) {
+      const art = this.art && s.textures.exists(TEX3.mplat)
+      const cy = m.y + 11
+      if (art) { // rail decor behind the platform: mid tiles every 16 gp, plum end stops with the bumper facing the platform
+        for (let x = m.x0 - 7; x < m.x1 + MPLAT.W + 7; x += 16) s.add.image(x, cy - 7, TEX3.railMid).setOrigin(0, 0).setScale(1 / RES).setDepth(-1)
+        s.add.image(m.x0 - 14, cy - 13, TEX3.railL).setOrigin(0, 0).setScale(1 / RES).setDepth(-1)
+        s.add.image(m.x1 + MPLAT.W, cy - 13, TEX3.railR).setOrigin(0, 0).setScale(1 / RES).setDepth(-1)
+      } else {
+        s.add.rectangle(m.x0 - 7, cy, m.x1 - m.x0 + MPLAT.W + 14, 6, 0x4a4468).setOrigin(0, 0.5).setDepth(-1)
+        s.add.rectangle(m.x0 - 8, cy, 8, 26, 0x6a3d7a).setOrigin(1, 0.5).setDepth(-1)
+        s.add.rectangle(m.x1 + MPLAT.W + 8, cy, 8, 26, 0x6a3d7a).setOrigin(0, 0.5).setDepth(-1)
+      }
+      const img = s.physics.add.image(m.x0, m.y, art ? TEX3.mplat : TEX.platform).setOrigin(0, 0).setDepth(1)
+      if (art) img.setScale(1 / RES); else img.setDisplaySize(MPLAT.W, 22).setTint(0xa68bd8)
+      img.body.setAllowGravity(false).setImmovable(true)
+      img.body.setSize(MPLAT.W * (art ? RES : 1 / img.scaleX * 1), MPLAT.H * (art ? RES : 1 / img.scaleY), false)
+      img.body.checkCollision.down = false; img.body.checkCollision.left = false; img.body.checkCollision.right = false
+      s.physics.add.collider(this.player, img)
+      s.physics.add.collider(s.enemies, img)
+      this.movers.push({ cfg: m, img })
+    }
+  }
+
+  updateMplatforms(t) {
+    for (const M of this.movers) {
+      // drive the body toward x(t + dt): Arcade carries the rider and the position stays on the pure function the verifier uses
+      const dt = 1 / 60
+      M.img.body.setVelocityX((mplatX(M.cfg, t + dt) - M.img.body.x) / dt)
+    }
+  }
+
   // ---- ice cave decor ----------------------------------------------------------------------------------------------------------
   buildCaves() {
     const s = this.scene, solids = this.levelSolids()
@@ -379,6 +415,7 @@ export default class HazardSystem {
   update() {
     const t = this.t
     this.updateRotators(t)
+    this.updateMplatforms(t)
     this.updatePushers(t)
     this.updateThrowers(t)
     this.updateCheckpoints(t)

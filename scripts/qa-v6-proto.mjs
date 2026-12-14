@@ -191,6 +191,22 @@ for (const [lvl, kind] of [[6, 'oneway_cave'], [5, 'oneway_snow']]) {
   await shot('mech-oneway-' + kind)
 }
 
+// ---- moving platform (T5): the rider is carried, the pit bridge is crossable ----
+await open(5)
+const mp0 = await ev(() => {
+  const g = window.__rr.scene.getScene('Game')
+  const M = g.hazards.movers[0], m = M.cfg
+  g.invulnUntil = 0
+  g.player.body.reset(M.img.x + 48, m.y - 33)
+  g.cameras.main.centerOn(M.img.x + 48, m.y - 60)
+  window.__mp = { x: g.player.x, y: g.player.y }
+  return { x0: m.x0, x1: m.x1, y: m.y }
+})
+await sleep(2200)
+const mp1 = await ev(() => { const g = window.__rr.scene.getScene('Game'); const b = g.player.body; return { x: g.player.x, y: g.player.y, down: b.blocked.down || b.touching.down, lives: g.lives, start: window.__mp } })
+check('moving platform carries its rider (one-way, stays level)', mp1.down && Math.abs(mp1.x - mp1.start.x) > 20 && Math.abs(mp1.y - mp1.start.y) < 2 && mp1.lives === 3, JSON.stringify(mp1))
+await shot('mech-moving-platform')
+
 // ---- ice cave (T6) ----
 await open(6)
 await tp(300, 1400)

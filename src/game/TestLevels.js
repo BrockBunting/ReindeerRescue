@@ -118,8 +118,8 @@ function t3() {
     rotators: [], pushers: [],
     throwers: [
       thrower(1040, 440, { windup: 0.7, speed: 220, cooldown: 3.4 }),
-      thrower(1340, 370, { windup: 0.6, speed: 260, cooldown: 2.8, phase: 1.0 }),
-      thrower(1620, 300, { windup: 0.5, speed: 300, cooldown: 2.2, phase: 0.5 })
+      thrower(1340, 370, { windup: 0.6, speed: 260, cooldown: 3.2, phase: 1.0 }),
+      thrower(1620, 300, { windup: 0.5, speed: 300, cooldown: 2.8, phase: 0.5 })
     ],
     checkpoints: [lantern(1180, G)], caves: []
   }
@@ -142,8 +142,8 @@ function t4() {
     enemies: [patrol(840, G, 560, 34, 1)],
     rotators: [rotator(770, 290, 4, 80, 1), rotator(1480, 300, 3, 100, -1)],
     pushers: [pusher(2420, 430, -1, 96, { cycle: 2.6 }), pusher(1620, G, 1, 64, { cycle: 2.5, phase: 1 })],
-    throwers: [thrower(1250, 370, { windup: 0.6, speed: 250, cooldown: 3 }), thrower(2000, 380, { windup: 0.55, speed: 280, cooldown: 2.4, phase: 1 })],
-    checkpoints: [lantern(920, G), lantern(1620 + 100, G)], caves: []
+    throwers: [thrower(1250, 370, { windup: 0.6, speed: 250, cooldown: 3.6 }), thrower(2000, 380, { windup: 0.55, speed: 280, cooldown: 3.6, phase: 1 })],
+    checkpoints: [lantern(920, G), lantern(1880, G)], caves: []
   }
 }
 
@@ -151,7 +151,7 @@ function t4() {
 function t5() {
   const W = 1920, H = 1080, G = 1000
   const route = ledgeRoute(8, { x: 300, top: G, count: 14, minX: 160, maxX: W - 200, rise: true, kind: i => (i % 2 ? 'oneway_snow' : 'plat') })
-  const platforms = [slab(0, G, 700, 80), slab(820, G, W - 820, 80), ...route]
+  const platforms = [slab(0, G, 700, 80), slab(940, G, W - 940, 80), ...route] // a 240 gp pit: the moving platform is the bridge
   const L = route
   const lastTop = topOf(L[L.length - 1])
   return {
@@ -163,6 +163,7 @@ function t5() {
     pushers: [pusher(L[5].x - L[5].width / 2 + 24, topOf(L[5]), 1, 64, { cycle: 2.8, phase: 0.5 })],
     throwers: [thrower(L[11].x, topOf(L[11]), { windup: 0.65, speed: 240, cooldown: 3.2 })],
     checkpoints: [lantern(L[4].x, topOf(L[4])), lantern(L[9].x, topOf(L[9]))],
+    mplatforms: [{ x0: 700, x1: 844, y: G, phase: 0 }],
     caves: [], _lastTop: lastTop
   }
 }

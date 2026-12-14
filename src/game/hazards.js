@@ -174,3 +174,21 @@ export function pusherSolidBox(p) {
   const b = pusherBaseBox(p), h = pusherHeadBox(p, 0)
   return { l: Math.min(b.l, h.l), r: Math.max(b.r, h.r), t: b.t, b: b.b }
 }
+
+// ---- Moving platform (96 gp, one-way, on a horizontal rail) ----------------------------------------------------------------
+// x(t) = x0 + d * (0.5 - 0.5 cos(w (t + phase))), w = 2 pi / T, T = 2 d / 60 (60 gp/s on average, sine ease so the ends are gentle).
+// The game drives the body by velocity toward x(t + dt) so Arcade carries the rider; the verifier evaluates the same function.
+export const MPLAT = { W: 96, H: 13, SPEED: 60 }
+export const mplatPeriod = m => (2 * Math.abs(m.x1 - m.x0)) / MPLAT.SPEED
+export const mplatX = (m, t) => {
+  const d = m.x1 - m.x0, T = mplatPeriod(m)
+  return m.x0 + d * (0.5 - 0.5 * Math.cos((2 * Math.PI * (t + (m.phase || 0))) / T))
+}
+// time (mod period) at which the platform's left edge is at x0 (end 0) or x1 (end 1)
+export const mplatEndTime = (m, end) => { const T = mplatPeriod(m); return ((((end ? T / 2 : 0) - (m.phase || 0)) % T) + T) % T }
+
+// ---- Thrower schedule helpers (shared with the verifier) ---------------------------------------------------------------------
+// A thrower starts a wind-up when it is ready and the player is in range, throws at the end of the wind-up (aiming at THAT moment),
+// then is ready again 'cooldown' seconds after the release: the worst case period is windup + cooldown.
+export const throwerPeriod = th => th.windup + th.cooldown
+export const throwerHand = (th, dir, bottom) => ({ x: th.x + dir * THROWER.HAND_DX, y: bottom + THROWER.HAND_DY })
