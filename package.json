@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "verify:levels": "node scripts/verify-levels.mjs",
+    "verify:test-levels": "node scripts/verify-test-levels.mjs",
     "qa": "node scripts/qa-smoke.mjs",
     "qa:reach": "node scripts/qa-engine-reach.mjs",
     "qa:missing-assets": "node scripts/qa-missing-assets.mjs",
