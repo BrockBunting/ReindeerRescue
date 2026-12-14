@@ -1,6 +1,7 @@
 // Single source of truth for every asset key, path and fallback.
 // Drop new art in public/assets/ using the filenames below and it just works (see ASSETS.md).
 import { PLAYER_BODY_W, PLAYER_BODY_H } from './physics.js'
+import { RES } from './res.js'
 
 export const ASSET_DIR = 'assets/' // relative to index.html, works with base './'
 
@@ -163,66 +164,70 @@ function newTexture(scene, key, canvas) {
 
 // ---- build every runtime texture from whatever loaded (or a fallback) ----------------
 export function normalizeTextures(scene, failed) {
+  const K = RES // every runtime texture is drawn K times larger than its logical size (see res.js)
+  const missing = []
   const idleImg = sourceOf(scene, 'reindeer_idle', failed)
   const idleBox = idleImg ? alphaBBox(idleImg) : null
-  const scale = idleBox ? PLAYER_HEIGHT / idleBox.h : 1
-  const missing = []
+  const scale = idleBox ? (PLAYER_HEIGHT * K) / idleBox.h : 1
+
+  // run a fallback drawer in logical units on a K-times larger canvas
+  const fallback = (ctx, fn, w, h, ...args) => { ctx.save(); ctx.scale(K, K); fn(ctx, w, h, ...args); ctx.restore() }
 
   for (const [srcKey, texKey, pose] of [
     ['reindeer_idle', TEX.idle, 'idle'], ['reindeer_run', TEX.run, 'run'], ['reindeer_jump', TEX.jump, 'jump']
   ]) {
-    const c = makeCanvas(PLAYER_CELL.w, PLAYER_CELL.h)
+    const cw = PLAYER_CELL.w * K, ch = PLAYER_CELL.h * K
+    const c = makeCanvas(cw, ch)
     const ctx = c.getContext('2d')
     const img = sourceOf(scene, srcKey, failed)
     if (img && idleBox) {
       const b = alphaBBox(img)
-      let s = scale
-      const maxW = PLAYER_CELL.w - 2, maxH = PLAYER_CELL.h - 2
-      s = Math.min(s, maxW / b.w, maxH / b.h)
-      const dw = b.w * s, dh = b.h * s
-      drawScaled(img, b, ctx, (PLAYER_CELL.w - dw) / 2, PLAYER_CELL.h - dh, dw, dh)
+      const s2 = Math.min(scale, (cw - 2 * K) / b.w, (ch - 2 * K) / b.h)
+      const dw = b.w * s2, dh = b.h * s2
+      drawScaled(img, b, ctx, (cw - dw) / 2, ch - dh, dw, dh)
     } else {
       missing.push(srcKey)
-      FALLBACK.reindeer(ctx, PLAYER_CELL.w, PLAYER_CELL.h, pose)
+      fallback(ctx, FALLBACK.reindeer, PLAYER_CELL.w, PLAYER_CELL.h, pose)
     }
     newTexture(scene, texKey, c)
   }
 
   // present: centred, fitted into a square
   {
-    const c = makeCanvas(PRESENT_SIZE, PRESENT_SIZE), ctx = c.getContext('2d')
+    const n = PRESENT_SIZE * K
+    const c = makeCanvas(n, n), ctx = c.getContext('2d')
     const img = sourceOf(scene, 'present', failed)
     if (img) {
-      const b = alphaBBox(img), s = Math.min(PRESENT_SIZE / b.w, PRESENT_SIZE / b.h)
-      drawScaled(img, b, ctx, (PRESENT_SIZE - b.w * s) / 2, (PRESENT_SIZE - b.h * s) / 2, b.w * s, b.h * s)
-    } else { missing.push('present'); FALLBACK.present(ctx, PRESENT_SIZE, PRESENT_SIZE) }
+      const b = alphaBBox(img), s2 = Math.min(n / b.w, n / b.h)
+      drawScaled(img, b, ctx, (n - b.w * s2) / 2, (n - b.h * s2) / 2, b.w * s2, b.h * s2)
+    } else { missing.push('present'); fallback(ctx, FALLBACK.present, PRESENT_SIZE, PRESENT_SIZE) }
     newTexture(scene, TEX.present, c)
   }
 
   // enemy: bottom-aligned
   {
-    const { w, h } = ENEMY_CELL
+    const w = ENEMY_CELL.w * K, h = ENEMY_CELL.h * K
     const c = makeCanvas(w, h), ctx = c.getContext('2d')
     const img = sourceOf(scene, 'enemy', failed)
     if (img) {
-      const b = alphaBBox(img), s = Math.min((w - 2) / b.w, (h - 1) / b.h)
-      drawScaled(img, b, ctx, (w - b.w * s) / 2, h - b.h * s, b.w * s, b.h * s)
-    } else { missing.push('enemy'); FALLBACK.enemy(ctx, w, h) }
+      const b = alphaBBox(img), s2 = Math.min((w - 2 * K) / b.w, (h - K) / b.h)
+      drawScaled(img, b, ctx, (w - b.w * s2) / 2, h - b.h * s2, b.w * s2, b.h * s2)
+    } else { missing.push('enemy'); fallback(ctx, FALLBACK.enemy, ENEMY_CELL.w, ENEMY_CELL.h) }
     newTexture(scene, TEX.enemy, c)
   }
 
   // platform: trimmed art stretched to a standard strip (stretched again to each platform)
   {
-    const { w, h } = PLATFORM_TEX
+    const w = PLATFORM_TEX.w * K, h = PLATFORM_TEX.h * K
     const c = makeCanvas(w, h), ctx = c.getContext('2d')
     const img = sourceOf(scene, 'platform', failed)
     if (img) drawScaled(img, alphaBBox(img), ctx, 0, 0, w, h)
-    else { missing.push('platform'); FALLBACK.platform(ctx, w, h) }
+    else { missing.push('platform'); fallback(ctx, FALLBACK.platform, PLATFORM_TEX.w, PLATFORM_TEX.h) }
     newTexture(scene, TEX.platform, c)
 
     // ground: the middle of the platform art (no rounded end caps) + its mirror image, so the
     // repeat joins are seamless; drawn at the real ground height so no tile scaling is needed
-    const { w: gw, h: gh } = GROUND_TEX
+    const gw = GROUND_TEX.w * K, gh = GROUND_TEX.h * K
     const g = makeCanvas(gw * 2, gh), gctx = g.getContext('2d')
     gctx.imageSmoothingQuality = 'high'
     gctx.drawImage(c, w * 0.15, 0, w * 0.7, h, 0, 0, gw, gh)
@@ -234,13 +239,13 @@ export function normalizeTextures(scene, failed) {
 
   // tiny effect textures (always generated, no file needed)
   {
-    const c = makeCanvas(8, 8), ctx = c.getContext('2d')
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(4, 4, 3.5, 0, 7); ctx.fill()
+    const c = makeCanvas(8 * K, 8 * K), ctx = c.getContext('2d')
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(4 * K, 4 * K, 3.5 * K, 0, 7); ctx.fill()
     newTexture(scene, TEX.spark, c)
-    const f = makeCanvas(6, 6), fc = f.getContext('2d')
-    const g = fc.createRadialGradient(3, 3, 0, 3, 3, 3)
+    const f = makeCanvas(6 * K, 6 * K), fc = f.getContext('2d')
+    const g = fc.createRadialGradient(3 * K, 3 * K, 0, 3 * K, 3 * K, 3 * K)
     g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)')
-    fc.fillStyle = g; fc.fillRect(0, 0, 6, 6)
+    fc.fillStyle = g; fc.fillRect(0, 0, 6 * K, 6 * K)
     newTexture(scene, TEX.flake, f)
   }
 

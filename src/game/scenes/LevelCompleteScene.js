@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { W, H, text, heading, panel, createMenu } from '../ui.js'
+import { W, H, text, heading, panel, createMenu, setupCamera } from '../ui.js'
 
 export function formatTime(ms) {
   const s = Math.round(ms / 1000)
@@ -12,6 +12,7 @@ export default class LevelCompleteScene extends Phaser.Scene {
   init(data) { this.stats = data }
 
   create() {
+    setupCamera(this)
     const s = this.stats
     const audio = this.game.audio
     panel(this, 520, 420)

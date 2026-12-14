@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { W, text, heading, panel, createMenu } from '../ui.js'
+import { W, text, heading, panel, createMenu, setupCamera } from '../ui.js'
 
 export default class GameOverScene extends Phaser.Scene {
   constructor() { super('GameOver') }
@@ -7,6 +7,7 @@ export default class GameOverScene extends Phaser.Scene {
   init(data) { this.info = data }
 
   create() {
+    setupCamera(this)
     const audio = this.game.audio
     panel(this, 480, 340, 0.7)
     heading(this, W / 2, 140, 'Game Over', 54, '#ff7a8a')

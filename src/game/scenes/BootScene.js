@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { W, H, text, heading } from '../ui.js'
+import { W, H, text, heading, setupCamera } from '../ui.js'
 import { queueCoreAssets, normalizeTextures } from '../assets.js'
 import AudioManager from '../audio.js'
 
@@ -11,6 +11,7 @@ export default class BootScene extends Phaser.Scene {
 
   preload() {
     this.cameras.main.setBackgroundColor('#0a1628')
+    setupCamera(this)
     heading(this, W / 2, H / 2 - 80, 'Reindeer Rescue', 44)
     const label = text(this, W / 2, H / 2 + 40, 'Loading… 0%', 18, '#cfe3ff')
     this.add.rectangle(W / 2, H / 2, 400, 18, 0x1b2a41).setStrokeStyle(2, 0x6c8ebf)

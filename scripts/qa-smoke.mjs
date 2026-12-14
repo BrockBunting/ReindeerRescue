@@ -35,7 +35,7 @@ const active = () => ev(() => window.__rr.scene.getScenes(true).map(s => s.scene
 const waitScene = async (key, ms = 8000) => { await page.waitForFunction(k => window.__rr && window.__rr.scene.isActive(k), key, { timeout: ms }) }
 const G = () => 'window.__rr.scene.getScene("Game")'
 
-await page.goto(BASE + '/?debug', { waitUntil: 'load' })
+await page.goto(BASE + '/?debug&res=' + (process.env.QA_RES || 1), { waitUntil: 'load' })
 await waitScene('Title', 15000)
 await sleep(800)
 check('boots to Title with one canvas', (await ev(() => document.querySelectorAll('canvas').length)) === 1)
@@ -226,7 +226,7 @@ await ctx.close() // free the CPU: software GL is slow with two live pages
   const tp = await tctx.newPage()
   tp.on('console', m => { logs.push('[touch ' + m.type() + '] ' + m.text()); if (m.type() === 'error' || m.type() === 'warning') problems.push('[touch ' + m.type() + '] ' + m.text()) })
   tp.on('pageerror', e => problems.push('[touch pageerror] ' + e.message))
-  await tp.goto(BASE + '/?debug', { waitUntil: 'load' })
+  await tp.goto(BASE + '/?debug&res=' + (process.env.QA_RES || 1), { waitUntil: 'load' })
   await tp.waitForFunction(() => window.__rr && window.__rr.scene.isActive('Title'), null, { timeout: 15000 })
   const sc = await tp.evaluate(() => { const c = document.querySelector('canvas').getBoundingClientRect(); return { x: c.x, y: c.y, w: c.width, h: c.height } })
   const toPage = (gx, gy) => ({ x: sc.x + gx / 960 * sc.w, y: sc.y + gy / 540 * sc.h })

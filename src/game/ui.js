@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { RES } from './res.js'
 
 export const W = 960
 export const H = 540
@@ -6,7 +7,7 @@ export const FONT = 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif
 
 export function text(scene, x, y, str, size = 22, color = '#ffffff', extra = {}) {
   return scene.add.text(x, y, str, {
-    fontFamily: FONT, fontSize: size + 'px', color, align: 'center',
+    fontFamily: FONT, fontSize: size + 'px', color, align: 'center', resolution: RES,
     stroke: '#0a1628', strokeThickness: Math.max(2, Math.round(size / 8)), ...extra
   }).setOrigin(0.5)
 }
@@ -78,18 +79,29 @@ export function createMenu(scene, items, { x = W / 2, y = 260, w = 340, h = 46, 
   return { setSelected(i) { selected = i; paint() }, refresh }
 }
 
+// Offsets between logical coordinates and the zoomed camera (see res.js).
+export const zoomOffsetX = () => ((RES - 1) * W) / 2
+export const zoomOffsetY = () => ((RES - 1) * H) / 2
+
+// Zoom a camera by RES and scroll it so logical (0,0) is the top-left of the screen.
+export function setupCamera(scene, cam = scene.cameras.main) {
+  cam.setZoom(RES)
+  cam.setScroll(-zoomOffsetX(), -zoomOffsetY())
+  return cam
+}
+
 // Snow that falls forever; uses one pooled particle emitter (no per-frame allocation).
 export function snow(scene, depth = 5) {
   return scene.add.particles(0, 0, 'spr_flake', {
     x: { min: -20, max: W + 20 }, y: -10,
     lifespan: 7000, speedY: { min: 35, max: 80 }, speedX: { min: -18, max: 18 },
-    scale: { min: 0.6, max: 1.6 }, alpha: { min: 0.4, max: 0.9 },
+    scale: { min: 0.6 / RES, max: 1.6 / RES }, alpha: { min: 0.4, max: 0.9 },
     frequency: 90, quantity: 1, maxAliveParticles: 120
-  }).setScrollFactor(0).setDepth(depth)
+  }).setDepth(depth)
 }
 
 // Cover-fits an image to the 960x540 view (never stretches: uniform scale + crop-by-overscan).
-export function coverImage(scene, key, parallax = 0) {
+export function coverImage(scene, key, parallax = 1) {
   const img = scene.add.image(W / 2, H / 2, key)
   const s = Math.max(W / img.width, H / img.height)
   img.setScale(s).setScrollFactor(parallax)

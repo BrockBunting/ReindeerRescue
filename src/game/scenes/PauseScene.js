@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { W, H, text, heading, panel, createMenu } from '../ui.js'
+import { W, H, text, heading, panel, createMenu, setupCamera } from '../ui.js'
 
 export default class PauseScene extends Phaser.Scene {
   constructor() { super('Pause') }
@@ -7,6 +7,7 @@ export default class PauseScene extends Phaser.Scene {
   init(data) { this.info = data || {} }
 
   create() {
+    setupCamera(this)
     const audio = this.game.audio
     panel(this, 480, 360)
     heading(this, W / 2, 130, 'Paused', 48)

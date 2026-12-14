@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { GRAVITY } from './physics.js'
 import { W, H } from './ui.js'
+import { chooseRes, setRes, RES } from './res.js'
 import BootScene from './scenes/BootScene.js'
 import TitleScene from './scenes/TitleScene.js'
 import GameScene from './scenes/GameScene.js'
@@ -9,22 +10,23 @@ import LevelCompleteScene from './scenes/LevelCompleteScene.js'
 import GameOverScene from './scenes/GameOverScene.js'
 import WinScene from './scenes/WinScene.js'
 
-// Fixed internal resolution (960x540, 16:9). Scale.FIT letterboxes it into any window and
+// Logical resolution 960x540 (16:9), rendered at RES x (see res.js). Scale.FIT letterboxes it into any window and
 // keeps it centred; all UI is drawn in this coordinate space so nothing ever stretches.
 export function createGame(parent) {
+  setRes(chooseRes())
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    width: W,
-    height: H,
+    width: W * RES,
+    height: H * RES,
     backgroundColor: '#0a1628',
     banner: false,
     disableContextMenu: true,
     scale: {
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,
-      width: W,
-      height: H
+      width: W * RES,
+      height: H * RES
     },
     fps: { target: 60, smoothStep: false },
     physics: {

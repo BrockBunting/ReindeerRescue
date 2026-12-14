@@ -14,7 +14,7 @@ const errors = []
 page.on('pageerror', e => errors.push(e.message))
 page.on('crash', () => console.log('PAGE CRASHED'))
 page.on('console', m => { if (process.env.VERBOSE) console.log('[console]', m.text()) })
-await page.goto(BASE + '/?debug', { waitUntil: 'load' })
+await page.goto(BASE + '/?debug&res=' + (process.env.QA_RES || 1), { waitUntil: 'load' })
 await page.waitForFunction(() => window.__rr && window.__rr.scene.isActive('Title'), null, { timeout: 15000 })
 await page.keyboard.press('Enter')
 await page.waitForFunction(() => window.__rr.scene.isActive('Game'), null, { timeout: 10000 })

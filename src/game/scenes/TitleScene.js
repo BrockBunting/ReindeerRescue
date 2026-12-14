@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
-import { W, H, text, heading, createMenu, snow, coverImage } from '../ui.js'
+import { W, H, text, heading, createMenu, snow, coverImage, setupCamera } from '../ui.js'
+import { RES } from '../res.js'
 import { ensureBackground } from '../assets.js'
 import { loadSave } from '../storage.js'
 
@@ -7,6 +8,7 @@ export default class TitleScene extends Phaser.Scene {
   constructor() { super('Title') }
 
   create() {
+    setupCamera(this)
     const audio = this.game.audio
     const save = loadSave()
     this.highest = save.highestLevel
@@ -19,8 +21,8 @@ export default class TitleScene extends Phaser.Scene {
     this.add.rectangle(W / 2, H / 2, W, H, 0x000814, 0.35)
     snow(this)
 
-    this.add.image(W / 2 - 330, 120, 'spr_idle').setScale(1.9)
-    this.add.image(W / 2 + 330, 120, 'spr_present').setScale(1.8)
+    this.add.image(W / 2 - 330, 120, 'spr_idle').setScale(1.9 / RES)
+    this.add.image(W / 2 + 330, 120, 'spr_present').setScale(1.8 / RES)
     heading(this, W / 2, 72, 'Reindeer Rescue', 62)
     text(this, W / 2, 138, "Collect the presents that fell from Santa's sleigh!", 20, '#e6f0ff')
 

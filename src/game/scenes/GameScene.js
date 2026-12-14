@@ -7,7 +7,8 @@ import {
   TEX, PLAYER_BODY_OFFSET, ENEMY_CELL, ENEMY_BODY, BACKGROUND_FILES, queueBackground, ensureBackground
 } from '../assets.js'
 import { unlockLevel, updateSave, loadSave } from '../storage.js'
-import { W, H, FONT, text, snow } from '../ui.js'
+import { W, H, FONT, text, snow, setupCamera, zoomOffsetX, zoomOffsetY } from '../ui.js'
+import { RES } from '../res.js'
 
 const PARALLAX = 0.3
 const MAX_DT = 50 // ms: clamp so a stalled tab / slow frame can't skip timers or teleport the player
@@ -37,6 +38,13 @@ export default class GameScene extends Phaser.Scene {
   create() {
     this.audio = this.game.audio
     const L = this.level
+    // Two cameras: main (world, zoomed by RES) and a fixed HUD camera. Objects made inside
+    // hudMode() render only on the HUD camera, everything else only on the main camera.
+    setupCamera(this)
+    this.uiCam = setupCamera(this, this.cameras.add(0, 0, W * RES, H * RES))
+    this.hudBuilding = false
+    this.onAdded = obj => { if (this.hudBuilding) this.cameras.main.ignore(obj); else this.uiCam.ignore(obj) }
+    this.events.on(Phaser.Scenes.Events.ADDED_TO_SCENE, this.onAdded)
     this.state = 'playing' // playing | complete | over
     this.gameTime = 0
     this.invulnUntil = 0
@@ -66,11 +74,11 @@ export default class GameScene extends Phaser.Scene {
 
     // effects (single pooled emitter, reused for every burst)
     this.sparks = this.add.particles(0, 0, TEX.spark, {
-      lifespan: 520, speed: { min: 70, max: 220 }, scale: { start: 1, end: 0 }, gravityY: 380,
+      lifespan: 520, speed: { min: 70, max: 220 }, scale: { start: 1 / RES, end: 0 }, gravityY: 380,
       tint: [0xffd54f, 0xff5252, 0x69f0ae, 0x40c4ff], emitting: false
     }).setDepth(50)
 
-    this.flakes = snow(this, 4)
+    this.hudMode(() => { this.flakes = snow(this, 4) })
 
     // lifecycle: listen to the game for focus loss, and ALWAYS unhook in shutdown
     this.onBlur = () => this.pauseGame()
@@ -93,8 +101,10 @@ export default class GameScene extends Phaser.Scene {
     // Mirrored tiles repeat seamlessly; they scroll at PARALLAX of the camera speed.
     const needed = Math.ceil((L.worldWidth * PARALLAX + W) / tileW) + 1
     this.bgTiles = []
+    // objects with scrollFactor f sit (1-f)*zoomOffset away from where a 1x camera would put them
+    const ox = zoomOffsetX() * (1 - PARALLAX), oy = zoomOffsetY()
     for (let i = 0; i < needed; i++) {
-      const img = this.add.image(i * tileW + tileW / 2, H / 2, key)
+      const img = this.add.image(i * tileW + tileW / 2 + ox, H / 2 + oy, key)
         .setScale(scale).setScrollFactor(PARALLAX, 0).setDepth(-10).setFlipX(i % 2 === 1)
       this.bgTiles.push(img)
     }
@@ -105,7 +115,7 @@ export default class GameScene extends Phaser.Scene {
     this.colliders = []
     L.platforms.forEach(p => {
       if (p.isGround) {
-        const g = this.add.tileSprite(p.x, p.y, p.width, p.height, TEX.ground).setDepth(1)
+        const g = this.add.tileSprite(p.x, p.y, p.width, p.height, TEX.ground).setTileScale(1 / RES).setDepth(1)
         this.physics.add.existing(g, true)
         this.ground = g
         this.colliders.push(g)
@@ -118,7 +128,8 @@ export default class GameScene extends Phaser.Scene {
     // presents: static bodies (they never move, no gravity => they can't fall through or float)
     this.presents = this.physics.add.staticGroup()
     L.presents.forEach(p => {
-      const s = this.presents.create(p.x, p.y, TEX.present).setDepth(2)
+      const s = this.presents.create(p.x, p.y, TEX.present).setScale(1 / RES).setDepth(2)
+      s.refreshBody()
       this.tweens.add({ targets: s, angle: { from: -6, to: 6 }, duration: 700 + (p.x % 5) * 60, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
     })
     this.totalPresents = L.presents.length
@@ -126,15 +137,15 @@ export default class GameScene extends Phaser.Scene {
     // snowmen patrol their platform (min/max already keep the whole body on the platform)
     this.enemies = this.physics.add.group({ allowGravity: true, collideWorldBounds: true })
     L.enemies.forEach(e => {
-      const s = this.enemies.create(e.x, e.y, TEX.enemy).setDepth(3)
-      s.body.setSize(ENEMY_BODY.w, ENEMY_BODY.h).setOffset((ENEMY_CELL.w - ENEMY_BODY.w) / 2, ENEMY_CELL.h - ENEMY_BODY.h)
+      const s = this.enemies.create(e.x, e.y, TEX.enemy).setScale(1 / RES).setDepth(3)
+      s.body.setSize(ENEMY_BODY.w * RES, ENEMY_BODY.h * RES).setOffset(((ENEMY_CELL.w - ENEMY_BODY.w) / 2) * RES, (ENEMY_CELL.h - ENEMY_BODY.h) * RES)
       s.body.setMaxVelocity(200, 600)
       s.patrol = { min: e.minX, max: e.maxX, speed: e.speed, dir: e.direction }
     })
   }
 
   buildPlayer(L) {
-    this.player = this.physics.add.sprite(L.startX, L.startY, TEX.idle).setDepth(5)
+    this.player = this.physics.add.sprite(L.startX, L.startY, TEX.idle).setScale(1 / RES).setDepth(5)
     this.player.setCollideWorldBounds(true)
     this.setPose(TEX.idle, true)
     this.physics.add.collider(this.player, this.platforms)
@@ -152,31 +163,40 @@ export default class GameScene extends Phaser.Scene {
     this.pose = tex
     this.player.setTexture(tex)
     // changing the frame can reset the body, so re-apply the fixed collision box
-    this.player.body.setSize(PLAYER_BODY_W, PLAYER_BODY_H, false)
-    this.player.body.setOffset(PLAYER_BODY_OFFSET.x, PLAYER_BODY_OFFSET.y)
+    this.player.body.setSize(PLAYER_BODY_W * RES, PLAYER_BODY_H * RES, false)
+    this.player.body.setOffset(PLAYER_BODY_OFFSET.x * RES, PLAYER_BODY_OFFSET.y * RES)
+  }
+
+  hudMode(fn) {
+    this.hudBuilding = true
+    try { fn() } finally { this.hudBuilding = false }
   }
 
   buildHud() {
+    // popups live in the world, the rest of the HUD is built in hudMode (HUD camera only)
+    this.popups = []
+    for (let i = 0; i < 6; i++) {
+      this.popups.push(this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#fff59d', stroke: '#0a1628', strokeThickness: 4, resolution: RES })
+        .setOrigin(0.5).setDepth(60).setVisible(false))
+    }
+    this.hudMode(() => this.buildHudObjects())
+  }
+
+  buildHudObjects() {
     const d = 900
-    const hud = rect => rect.setScrollFactor(0).setDepth(d)
+    const hud = rect => rect.setDepth(d)
     hud(this.add.rectangle(12, 12, 230, 84, 0x000814, 0.6).setOrigin(0).setStrokeStyle(2, 0x6c8ebf))
-    const style = { fontFamily: FONT, fontSize: '17px', color: '#ffffff', stroke: '#0a1628', strokeThickness: 3 }
+    const style = { fontFamily: FONT, fontSize: '17px', color: '#ffffff', stroke: '#0a1628', strokeThickness: 3, resolution: RES }
     this.hudLevel = hud(this.add.text(24, 20, '', style))
     this.hudPresents = hud(this.add.text(24, 42, '', style))
     this.hudScore = hud(this.add.text(24, 64, '', style))
     this.hudLives = hud(this.add.text(W - 150, 20, '', { ...style, fontSize: '24px', color: '#ff5a6e' })).setOrigin(1, 0)
     // pause button (also the touch pause)
     const pb = hud(this.add.rectangle(W - 30, 34, 44, 44, 0x000814, 0.6).setStrokeStyle(2, 0x6c8ebf)).setInteractive({ useHandCursor: true })
-    hud(this.add.text(W - 30, 34, 'II', { fontFamily: FONT, fontSize: '20px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5))
+    hud(this.add.text(W - 30, 34, 'II', { fontFamily: FONT, fontSize: '20px', color: '#fff', fontStyle: 'bold', resolution: RES }).setOrigin(0.5))
     pb.on('pointerdown', () => this.pauseGame())
-    this.banner = this.add.text(W / 2, 150, '', { fontFamily: FONT, fontSize: '54px', fontStyle: 'bold', color: '#ffd54f', stroke: '#0a1628', strokeThickness: 8 })
-      .setOrigin(0.5).setScrollFactor(0).setDepth(d).setAlpha(0)
-    // tiny pool of floating "+score" texts
-    this.popups = []
-    for (let i = 0; i < 6; i++) {
-      this.popups.push(this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#fff59d', stroke: '#0a1628', strokeThickness: 4 })
-        .setOrigin(0.5).setDepth(60).setVisible(false))
-    }
+    this.banner = this.add.text(W / 2, 150, '', { fontFamily: FONT, fontSize: '54px', fontStyle: 'bold', color: '#ffd54f', stroke: '#0a1628', strokeThickness: 8, resolution: RES })
+      .setOrigin(0.5).setDepth(d).setAlpha(0)
   }
 
   buildInput() {
@@ -192,10 +212,16 @@ export default class GameScene extends Phaser.Scene {
 
     if (this.sys.game.device.input.touch) {
       this.input.addPointer(2)
+      this.hudMode(() => this.buildTouchButtons())
+    }
+  }
+
+  buildTouchButtons() {
+    {
       const mk = (x, y, r, label, onDown, onUp) => {
-        const c = this.add.circle(x, y, r, 0xffffff, 0.16).setStrokeStyle(3, 0xffffff, 0.5).setScrollFactor(0).setDepth(950).setInteractive()
-        this.add.text(x, y, label, { fontFamily: FONT, fontSize: Math.round(r * 0.8) + 'px', color: '#fff', fontStyle: 'bold' })
-          .setOrigin(0.5).setScrollFactor(0).setDepth(951).setAlpha(0.8)
+        const c = this.add.circle(x, y, r, 0xffffff, 0.16).setStrokeStyle(3, 0xffffff, 0.5).setDepth(950).setInteractive()
+        this.add.text(x, y, label, { fontFamily: FONT, fontSize: Math.round(r * 0.8) + 'px', color: '#fff', fontStyle: 'bold', resolution: RES })
+          .setOrigin(0.5).setDepth(951).setAlpha(0.8)
         c.on('pointerdown', onDown)
         c.on('pointerover', p => p.isDown && onDown())
         c.on('pointerup', onUp)
@@ -371,6 +397,7 @@ export default class GameScene extends Phaser.Scene {
   teardown() {
     this.game.events.off(Phaser.Core.Events.BLUR, this.onBlur)
     this.events.off(Phaser.Scenes.Events.RESUME, this.onResume, this)
+    this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, this.onAdded)
     this.tweens.killAll()
     this.time.removeAllEvents()
     this.input.keyboard.removeAllListeners()
