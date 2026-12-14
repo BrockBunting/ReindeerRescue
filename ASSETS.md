@@ -80,3 +80,10 @@ Every runtime texture falls back to a generated placeholder when a file is missi
 
 **Not used yet:** icicle runtime (art in the atlas only), `mouth_fade` cave-entrance backdrops, vertical moving-platform rails.
 **Notes for the designer:** `oneway_cave_mid` and `oneway_snow_mid` are saved as RGB (no alpha channel), so any soft edge is opaque; re-export with alpha if a feathered top edge is wanted.
+
+## Designer main set (public/assets/main)
+Loaded by src/game/art.js (core: character atlas main_atlas.json, HUD/menu UI, platform + ground tiles, ladder art) and src/game/bg.js (per level: 4-layer backgrounds).
+Baked to runtime textures at RES x logical size; any missing file leaves the generated fallback. Scene-scoped (loaded and freed per scene): title_bg, logo_small, banners.
+* Reindeer 64 gp cell (feet on the bottom, body 28x44 at offset 18,20), snowman 56 gp cell (patrol body 36x40 unchanged), present 40 gp cell, burst 96 gp.
+* Backgrounds: night / village / aurora for classic levels, nightvt for vertical + cave levels, trans_night_cave = first 540 gp under a cave surface. Layers baked to 960x540 (sky, far) and 1.5x (mid, near) to hold the 50 MB budget.
+* Not wired: hd/ variants, key icons (copied), ladder mechanic (ladder_mid / ladder_top are loaded as mt_ladder_*; no level uses them), btn_play/restart/sound round buttons, surface_* tiles, strata, cave_mouth, icicle runtime.
