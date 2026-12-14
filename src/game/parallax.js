@@ -71,7 +71,7 @@ function nearTexture(scene, key) {
 }
 
 /** Builds the layers. Returns { layers } (the images live in the scene, destroyed with it). */
-export function buildParallax(scene, key, srcKey, worldWidth) {
+export function buildParallax(scene, key, srcKey, worldWidth, tall = null) {
   const out = []
   const src = scene.textures.get(srcKey).getSourceImage()
   const farScale = H / src.height
@@ -86,12 +86,14 @@ export function buildParallax(scene, key, srcKey, worldWidth) {
     const logicalH = (frame.height / frame.width) * logicalW
     const count = Math.ceil((worldWidth * L.fx + W) / logicalW) + 1
     // anchor: far fills the view, mid sits on the bottom of the screen, near stands on the ground line
-    const bottom = L.id === 'near' ? H - 10 : H
+    // tall (vertical) levels: the far picture stays screen-fixed, mid/near move with the world vertically and stand on the surface line
+    const fy = tall && L.id !== 'far' ? 1 : L.fy
+    const bottom = tall && L.id !== 'far' ? tall.surfaceY + (L.id === 'near' ? 30 : 60) : L.id === 'near' ? H - 10 : H
     const baseY = L.id === 'far' ? H / 2 : bottom - logicalH / 2
-    const ox = zoomOffsetX() * (1 - L.fx), oy = zoomOffsetY() * (1 - L.fy)
+    const ox = zoomOffsetX() * (1 - L.fx), oy = zoomOffsetY() * (1 - fy)
     for (let i = 0; i < count; i++) {
       const img = scene.add.image(i * logicalW + logicalW / 2 + ox, baseY + oy, t)
-        .setScrollFactor(L.fx, L.fy).setDepth(L.depth).setFlipX(i % 2 === 1)
+        .setScrollFactor(L.fx, fy).setDepth(L.depth).setFlipX(i % 2 === 1)
       img.setScale(L.id === 'far' ? farScale : logicalW / frame.width)
       if (L.id === 'near') img.setAlpha(0.85)
       out.push(img)

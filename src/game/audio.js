@@ -73,6 +73,12 @@ export default class AudioManager {
         case 'click': this.tone('square', 620, 620, 0.04, 0.07, t); break
         case 'win': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone('square', f, f, 0.14, 0.11, t + i * 0.11)); break
         case 'lose': [392, 330, 262, 196].forEach((f, i) => this.tone('triangle', f, f, 0.2, 0.16, t + i * 0.18)); break
+        case 'tell': this.tone('square', 520, 520, 0.07, 0.1, t); this.tone('square', 780, 780, 0.09, 0.1, t + 0.09); break // wind-up cue
+        case 'throw': this.tone('triangle', 500, 220, 0.18, 0.12, t); this.noise(0.1, 0.06, t); break
+        case 'splat': this.noise(0.16, 0.14, t); this.tone('sine', 300, 90, 0.12, 0.1, t); break
+        case 'bump': this.tone('triangle', 180, 90, 0.18, 0.15, t); this.noise(0.1, 0.08, t); break // rotator knock
+        case 'push': this.tone('sawtooth', 110, 70, 0.2, 0.14, t); this.noise(0.12, 0.1, t); break // pusher slam
+        case 'checkpoint': [660, 880, 1100].forEach((f, i) => this.tone('triangle', f, f, 0.16, 0.1, t + i * 0.09)); break
         default: break
       }
     } catch (e) { /* ignore */ }

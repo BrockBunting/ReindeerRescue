@@ -43,7 +43,12 @@ export const TEX = {
   platform: 'spr_platform',
   ground: 'spr_ground',
   spark: 'spr_spark',
-  flake: 'spr_flake'
+  flake: 'spr_flake',
+  // v6 prototype art (generated placeholders; replace with the designer's sheets, see docs/DESIGN_PLAN_v6.md)
+  hub: 'spr_hub', arm: 'spr_arm', tip: 'spr_tip', post: 'spr_post',
+  pbase: 'spr_pbase', pshaft: 'spr_pshaft', phead: 'spr_phead', pheadTell: 'spr_phead_tell', lamp: 'spr_lamp',
+  thrower: 'spr_thrower', throwArm: 'spr_tarm', alert: 'spr_alert', ball: 'spr_ball',
+  ice: 'spr_ice', cavebg: 'spr_cavebg', icicle: 'spr_icicle', lantern: 'spr_lantern', lanternLit: 'spr_lantern_lit', glow: 'spr_glow'
 }
 
 export const PLAYER_CELL = { w: 64, h: 64 } // all three reindeer poses share this cell
@@ -73,7 +78,7 @@ export function queueBackground(loader, key) {
 }
 
 // ---- helpers: bbox + high quality downscale -------------------------------------------
-function makeCanvas(w, h) {
+export function makeCanvas(w, h) {
   const c = document.createElement('canvas')
   c.width = Math.max(1, Math.round(w))
   c.height = Math.max(1, Math.round(h))
@@ -102,7 +107,7 @@ function alphaBBox(img) {
 }
 
 // draw a source rect into a destination rect, halving step by step so big downscales stay sharp
-function drawScaled(img, sb, ctx, dx, dy, dw, dh) {
+export function drawScaled(img, sb, ctx, dx, dy, dw, dh) {
   let cur = img, sx = sb.x, sy = sb.y, sw = sb.w, sh = sb.h
   while (sw > dw * 2 && sh > dh * 2) {
     const nw = Math.max(Math.ceil(sw / 2), 1), nh = Math.max(Math.ceil(sh / 2), 1)
@@ -157,7 +162,7 @@ const FALLBACK = {
   }
 }
 
-function newTexture(scene, key, canvas) {
+export function newTexture(scene, key, canvas) {
   if (scene.textures.exists(key)) scene.textures.remove(key)
   scene.textures.addCanvas(key, canvas)
 }
@@ -249,6 +254,8 @@ export function normalizeTextures(scene, failed) {
     newTexture(scene, TEX.flake, f)
   }
 
+  makeHazardTextures(scene)
+
   // free the big source images, we only keep the small normalised textures
   for (const key of Object.keys(SPRITE_FILES)) if (scene.textures.exists(key)) scene.textures.remove(key)
   return missing
@@ -271,4 +278,124 @@ export function ensureBackground(scene, key, failed) {
   ctx.beginPath(); ctx.moveTo(0, 540); for (let x = 0; x <= 960; x += 60) ctx.lineTo(x, 470 + 18 * Math.sin(x * 0.02)); ctx.lineTo(960, 540); ctx.fill()
   newTexture(scene, key, c)
   return key
+}
+
+
+// ---- generated placeholder art for the v6 hazards / ice caves ------------------------------------------------------------
+// Everything here is drawn in logical units (gp) on a RES-times larger canvas, so it is as sharp as the rest of the game.
+// When the designer's real sheets land (docs/DESIGN_PLAN_v6.md section 9) only this function needs to be replaced by a loader.
+const OUTLINE = '#2a2342'
+function draw(scene, key, w, h, fn) {
+  const K = RES
+  const c = makeCanvas(w * K, h * K), ctx = c.getContext('2d')
+  ctx.scale(K, K)
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round'
+  fn(ctx, w, h)
+  newTexture(scene, key, c)
+}
+function makeHazardTextures(scene) {
+  const stroke = (ctx, w = 1.4) => { ctx.strokeStyle = OUTLINE; ctx.lineWidth = w; ctx.stroke() }
+
+  // rotator: gear hub (40), candy-stripe arm segment (32x20), spiked tip (40), post segment (16)
+  draw(scene, TEX.hub, 40, 40, (ctx) => {
+    ctx.fillStyle = '#f5c542'
+    for (let i = 0; i < 8; i++) { ctx.save(); ctx.translate(20, 20); ctx.rotate((i * Math.PI) / 4); ctx.fillRect(-3, -19, 6, 8); ctx.restore() }
+    ctx.beginPath(); ctx.arc(20, 20, 15, 0, 7); ctx.fill(); stroke(ctx)
+    ctx.fillStyle = '#b8862a'; ctx.beginPath(); ctx.arc(20, 20, 7, 0, 7); ctx.fill(); stroke(ctx, 1)
+  })
+  draw(scene, TEX.arm, 32, 20, (ctx) => {
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(1, 3, 30, 14)
+    ctx.fillStyle = '#d93a4a'
+    for (let x = -8; x < 32; x += 12) { ctx.beginPath(); ctx.moveTo(x, 17); ctx.lineTo(x + 6, 17); ctx.lineTo(x + 14, 3); ctx.lineTo(x + 8, 3); ctx.fill() }
+    ctx.save(); ctx.beginPath(); ctx.rect(1, 3, 30, 14); ctx.clip(); ctx.restore()
+    ctx.beginPath(); ctx.rect(1, 3, 30, 14); stroke(ctx)
+  })
+  draw(scene, TEX.tip, 40, 40, (ctx) => {
+    ctx.fillStyle = '#d93a4a'
+    for (let i = 0; i < 4; i++) { ctx.save(); ctx.translate(20, 20); ctx.rotate((i * Math.PI) / 2 + Math.PI / 4); ctx.beginPath(); ctx.moveTo(-5, -12); ctx.lineTo(0, -19); ctx.lineTo(5, -12); ctx.closePath(); ctx.fill(); stroke(ctx, 1.2); ctx.restore() }
+    ctx.beginPath(); ctx.arc(20, 20, 13, 0, 7); ctx.fill(); stroke(ctx)
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.4
+    ctx.beginPath(); ctx.arc(20, 20, 7, 0.4, 4.4); ctx.stroke()
+    ctx.fillStyle = '#f5c542'; ctx.beginPath(); ctx.arc(20, 20, 2.6, 0, 7); ctx.fill()
+  })
+  draw(scene, TEX.post, 16, 16, (ctx) => { ctx.fillStyle = '#7d8ba6'; ctx.fillRect(4, 0, 8, 16); ctx.beginPath(); ctx.rect(4, -1, 8, 18); stroke(ctx, 1.2) })
+
+  // pusher: 48x48 housing, 16 gp shaft segment, 24x48 head (idle / tell), lamp
+  draw(scene, TEX.pbase, 48, 48, (ctx) => {
+    ctx.fillStyle = '#5b6e91'; ctx.beginPath(); ctx.roundRect(1, 1, 46, 46, 6); ctx.fill(); stroke(ctx)
+    ctx.fillStyle = '#7b8fb5'; ctx.fillRect(5, 5, 38, 6)
+    ctx.fillStyle = '#3d4b69'; for (const [x, y] of [[8, 38], [40, 38], [8, 14], [40, 14]]) { ctx.beginPath(); ctx.arc(x, y, 2, 0, 7); ctx.fill() }
+    ctx.fillStyle = '#2f3b55'; ctx.fillRect(34, 18, 12, 12) // the slot the shaft comes out of (right side; flipped for left-facing pushers)
+  })
+  draw(scene, TEX.pshaft, 16, 16, (ctx) => { ctx.fillStyle = '#b9c4d8'; ctx.fillRect(0, 2, 16, 12); ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.2; ctx.strokeRect(0, 2, 16, 12); ctx.fillStyle = '#8795b0'; ctx.fillRect(0, 10, 16, 4) })
+  for (const [key, col] of [[TEX.phead, '#2ec4b6'], [TEX.pheadTell, '#ff8a2b']]) {
+    draw(scene, key, 24, 48, (ctx) => {
+      ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(1, 1, 22, 46, 5); ctx.fill(); stroke(ctx)
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(5, 5, 4, 38)
+      ctx.fillStyle = OUTLINE; for (let y = 8; y < 44; y += 10) ctx.fillRect(14, y, 6, 3)
+    })
+  }
+  draw(scene, TEX.lamp, 10, 10, (ctx) => { ctx.fillStyle = '#ffd54f'; ctx.beginPath(); ctx.arc(5, 5, 4, 0, 7); ctx.fill(); stroke(ctx, 1) })
+
+  // snowman thrower (the walking snowman with a red scarf + hat so it reads as a different enemy), throwing arm, alert bubble, snowball
+  {
+    const K = RES, w = ENEMY_CELL.w, h = ENEMY_CELL.h
+    const c = makeCanvas(w * K, h * K), ctx = c.getContext('2d')
+    const src = scene.textures.exists(TEX.enemy) ? scene.textures.get(TEX.enemy).getSourceImage() : null
+    if (src) ctx.drawImage(src, 0, 0)
+    ctx.scale(K, K)
+    ctx.fillStyle = '#d93a4a'; ctx.fillRect(w / 2 - 12, h * 0.46, 24, 5) // scarf
+    ctx.fillRect(w / 2 - 12 + 18, h * 0.46, 5, 14)
+    ctx.fillRect(w / 2 - 8, h * 0.02, 16, 5) // hat band
+    newTexture(scene, TEX.thrower, c)
+  }
+  draw(scene, TEX.throwArm, 20, 6, (ctx) => { ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 3.2; ctx.beginPath(); ctx.moveTo(1, 3); ctx.lineTo(18, 3); ctx.stroke(); ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(12, 3); ctx.lineTo(18, 0.5); ctx.stroke() })
+  draw(scene, TEX.alert, 16, 24, (ctx) => {
+    ctx.fillStyle = '#e53935'; ctx.beginPath(); ctx.arc(8, 9, 8, 0, 7); ctx.fill(); ctx.beginPath(); ctx.moveTo(5, 15); ctx.lineTo(8, 23); ctx.lineTo(11, 15); ctx.fill(); stroke(ctx, 1.2)
+    ctx.fillStyle = '#fff'; ctx.fillRect(7, 3, 2.4, 7); ctx.fillRect(7, 11.5, 2.4, 2.4)
+  })
+  draw(scene, TEX.ball, 16, 16, (ctx) => {
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(8, 8, 7, 0, 7); ctx.fill(); stroke(ctx, 1.4)
+    ctx.fillStyle = '#c9d8ee'; ctx.beginPath(); ctx.arc(10, 10.5, 3.6, 0, 7); ctx.fill()
+  })
+
+  // ice cave: 32x32 solid tile, tiling cave backdrop, icicle, lantern (off / lit), warm glow
+  draw(scene, TEX.ice, 32, 32, (ctx) => {
+    ctx.fillStyle = '#35587f'; ctx.fillRect(0, 0, 32, 32)
+    ctx.fillStyle = '#2b4a6e'; ctx.beginPath(); ctx.moveTo(0, 20); ctx.lineTo(14, 8); ctx.lineTo(32, 18); ctx.lineTo(32, 32); ctx.lineTo(0, 32); ctx.fill()
+    ctx.fillStyle = '#4d78a6'; ctx.beginPath(); ctx.moveTo(6, 4); ctx.lineTo(18, 2); ctx.lineTo(12, 12); ctx.fill()
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(0, 0, 32, 3)
+    ctx.strokeStyle = 'rgba(10,20,40,0.55)'; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, 31, 31)
+  })
+  draw(scene, TEX.cavebg, 256, 256, (ctx) => {
+    const g = ctx.createLinearGradient(0, 0, 0, 256)
+    g.addColorStop(0, '#0a1530'); g.addColorStop(1, '#13264a')
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256)
+    let seed = 99
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    ctx.fillStyle = 'rgba(40,70,120,0.35)'
+    for (let i = 0; i < 4; i++) { const x = 20 + rnd() * 200, w = 14 + rnd() * 22; ctx.fillRect(x, 0, w, 256) } // faint rock pillars
+    for (let i = 0; i < 9; i++) {
+      const x = 12 + rnd() * 232, y = 12 + rnd() * 232, s = 4 + rnd() * 8
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(80,220,200,0.55)' : 'rgba(170,120,255,0.5)'
+      ctx.beginPath(); ctx.moveTo(x, y - s * 1.6); ctx.lineTo(x + s * 0.6, y); ctx.lineTo(x, y + s * 0.8); ctx.lineTo(x - s * 0.6, y); ctx.fill()
+    }
+  })
+  draw(scene, TEX.icicle, 24, 40, (ctx) => {
+    ctx.fillStyle = '#bfe6ff'; ctx.beginPath(); ctx.moveTo(1, 0); ctx.lineTo(23, 0); ctx.lineTo(12, 39); ctx.closePath(); ctx.fill(); stroke(ctx, 1.2)
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.moveTo(5, 2); ctx.lineTo(9, 2); ctx.lineTo(11, 22); ctx.fill()
+  })
+  for (const [key, glass] of [[TEX.lantern, '#7d8aa3'], [TEX.lanternLit, '#ffd54f']]) {
+    draw(scene, key, 24, 48, (ctx) => {
+      ctx.fillStyle = '#6b4a2a'; ctx.fillRect(10, 16, 4, 32); ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.2; ctx.strokeRect(10, 16, 4, 32)
+      ctx.fillStyle = '#4a4260'; ctx.fillRect(5, 12, 14, 3); ctx.fillRect(5, 31, 14, 3)
+      ctx.fillStyle = glass; ctx.beginPath(); ctx.roundRect(6, 15, 12, 17, 3); ctx.fill(); stroke(ctx, 1.2)
+      if (key === TEX.lanternLit) { ctx.fillStyle = '#fff6c9'; ctx.beginPath(); ctx.arc(12, 24, 3.2, 0, 7); ctx.fill() }
+    })
+  }
+  draw(scene, TEX.glow, 96, 96, (ctx) => {
+    const g = ctx.createRadialGradient(48, 48, 0, 48, 48, 48)
+    g.addColorStop(0, 'rgba(255,214,120,0.75)'); g.addColorStop(1, 'rgba(255,214,120,0)')
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 96, 96)
+  })
 }

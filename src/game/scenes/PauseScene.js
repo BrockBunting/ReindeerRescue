@@ -16,7 +16,7 @@ export default class PauseScene extends Phaser.Scene {
     const resume = () => { this.scene.stop(); this.scene.resume('Game') }
     createMenu(this, [
       { label: 'Resume', onSelect: resume },
-      { label: 'Restart level', onSelect: () => this.go('Game', { level: this.info.level, score: this.info.startScore }) },
+      { label: 'Restart level', onSelect: () => this.go('Game', { level: this.info.level, score: this.info.startScore, test: this.info.test }) },
       { label: () => 'Sound: ' + (audio.muted ? 'OFF' : 'ON'), onSelect: () => audio.toggleMute() },
       { label: () => 'Reduced motion: ' + (isReducedMotion() ? 'ON' : 'OFF'), onSelect: () => toggleReducedMotion() },
       { label: 'Quit to title', onSelect: () => this.go('Title') }

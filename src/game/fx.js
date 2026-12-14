@@ -75,12 +75,19 @@ export default class Feel {
   }
 
   // camera looks a little way ahead of the direction of travel
-  lookahead(dt, vx) {
+  // vy/tall: in tall (vertical) levels the camera also looks down while falling and up while rising fast
+  lookahead(dt, vx, vy = 0, tall = false) {
     const cam = this.scene.cameras.main
     if (this.reduced) { cam.setFollowOffset(0, 0); return }
     const target = vx > 10 ? 70 : vx < -10 ? -70 : 0
     this.look += (target - this.look) * (1 - Math.exp(-dt / 260))
-    cam.setFollowOffset(-this.look, 0)
+    let ly = 0
+    if (tall) {
+      const tv = vy > 260 ? Math.min(110, (vy - 260) * 0.35 + 40) : vy < -300 ? -50 : 0
+      this.lookY = (this.lookY || 0) + (tv - (this.lookY || 0)) * (1 - Math.exp(-dt / 320))
+      ly = this.lookY
+    }
+    cam.setFollowOffset(-this.look, -ly)
   }
 
   destroy() {

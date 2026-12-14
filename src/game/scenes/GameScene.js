@@ -1,6 +1,9 @@
 import Phaser from 'phaser'
 import { generateLevel } from '../LevelGenerator.js'
 import { MAX_LEVEL, clampLevel } from '../config.js'
+import { getTestLevel } from '../TestLevels.js'
+import HazardSystem from '../hazardSystem.js'
+import { queueV3, applyV3Art, slabTexture, ledgeTexture } from '../v3art.js'
 import {
   RUN_SPEED, JUMP_V, COYOTE_MS, JUMP_BUFFER_MS, PLAYER_BODY_W, PLAYER_BODY_H
 } from '../physics.js'
@@ -27,7 +30,12 @@ export default class GameScene extends Phaser.Scene {
   init(data) {
     this.levelNum = clampLevel((data && data.level) || 1)
     this.startScore = (data && data.score) || 0
-    this.level = generateLevel(this.levelNum)
+    // dev-only prototype levels (/?debug&test=N): never part of the 25-level campaign, never saved
+    const test = data && data.test ? getTestLevel(data.test) : null
+    this.testId = test ? test.id : 0
+    this.level = test || generateLevel(this.levelNum)
+    if (this.level.killY === undefined) this.level.killY = this.level.worldHeight + 40 // kill plane: below it you fall out of the level
+    this.tall = this.level.worldHeight > 700
   }
 
   preload() {
@@ -37,11 +45,17 @@ export default class GameScene extends Phaser.Scene {
       this.load.on('loaderror', f => this.game.failedAssets && this.game.failedAssets.add(f.key))
       queueBackground(this.load, key)
     }
+    // designer art v3 (hazards, caves): only the prototype levels load it, once per page; missing files fall back to placeholders
+    if (this.testId && !this.game.v3Tried) {
+      this.load.on('loaderror', f => this.game.failedAssets && this.game.failedAssets.add(f.key))
+      queueV3(this.load)
+    }
   }
 
   create() {
     this.audio = this.game.audio
     const L = this.level
+    if (this.testId && !this.game.v3Tried) { this.game.v3Tried = true; applyV3Art(this) }
     // Two cameras: main (world, zoomed by RES) and a fixed HUD camera. Objects made inside
     // hudMode() render only on the HUD camera, everything else only on the main camera.
     setupCamera(this)
@@ -63,6 +77,7 @@ export default class GameScene extends Phaser.Scene {
     this.padA = false
     this.padStart = false
     this.lastVy = 0
+    this.respawn = { x: L.startX, y: L.startY }
     this.hasJumped = false
     this.reduced = isReducedMotion()
     this.touch = { left: false, right: false, jump: false }
@@ -70,11 +85,12 @@ export default class GameScene extends Phaser.Scene {
     this.buildBackground(L)
     this.buildWorld(L)
     this.buildPlayer(L)
+    this.buildHazards(L)
     this.buildHud(L)
     this.buildInput()
 
     // camera + world
-    this.physics.world.setBounds(0, 0, L.worldWidth, L.worldHeight + 300)
+    this.physics.world.setBounds(0, 0, L.worldWidth, L.worldHeight + 400)
     this.physics.world.setBoundsCollision(true, true, true, false)
     this.cameras.main.setBounds(0, 0, L.worldWidth, L.worldHeight)
     this.cameras.main.startFollow(this.player, true, 0.12, 0.12)
@@ -104,14 +120,15 @@ export default class GameScene extends Phaser.Scene {
     this.events.on(Phaser.Scenes.Events.RESUME, this.onResume, this)
 
     this.audio.startMusic()
-    this.showBanner('Level ' + this.levelNum)
+    this.showBanner(this.testId ? 'Test ' + this.testId : 'Level ' + this.levelNum)
     this.updateHud()
   }
 
   // ---- construction ---------------------------------------------------------------------
   buildBackground(L) {
     const key = ensureBackground(this, L.bgTheme, this.game.failedAssets)
-    this.parallax = buildParallax(this, L.bgTheme, key, L.worldWidth)
+    const start = L.platforms.find(p => Math.abs(p.x - L.startX) <= p.width / 2) || L.platforms[0]
+    this.parallax = buildParallax(this, L.bgTheme, key, L.worldWidth, this.tall ? { surfaceY: start.y - start.height / 2 } : null)
   }
 
   buildWorld(L) {
@@ -123,9 +140,18 @@ export default class GameScene extends Phaser.Scene {
         this.physics.add.existing(g, true)
         this.ground = g
         this.colliders.push(g)
+      } else if (p.kind === 'ice') {
+        // designer cave tiles (32 gp autotile, baked into one texture per slab) or the generated placeholder tile
+        const g = this.game.v3Art && this.textures.exists('v3_cave_fill')
+          ? this.add.image(p.x, p.y, slabTexture(this, 'spr_slab_' + this.testId + '_' + Math.round(p.x) + '_' + Math.round(p.y), p, L.worldWidth, L.worldHeight)).setScale(1 / RES).setDepth(1)
+          : this.add.tileSprite(p.x, p.y, p.width, p.height, TEX.ice).setTileScale(1 / RES).setDepth(1)
+        this.physics.add.existing(g, true)
+        this.colliders.push(g)
       } else {
-        const s = this.platforms.create(p.x, p.y, TEX.platform).setDepth(1)
+        const lt = p.kind === 'ledge' && this.game.v3Art ? ledgeTexture(this, p.width) : null
+        const s = this.platforms.create(p.x, p.y, lt || TEX.platform).setDepth(1)
         s.setDisplaySize(p.width, p.height).refreshBody()
+        if (p.kind === 'ledge' && !lt) s.setTint(0xa8d8ff) // icy ledge (placeholder)
       }
     })
 
@@ -163,6 +189,24 @@ export default class GameScene extends Phaser.Scene {
     })
     this.physics.add.overlap(this.player, this.presents, this.collectPresent, undefined, this)
     this.physics.add.overlap(this.player, this.enemies, this.hitEnemy, undefined, this)
+  }
+
+  // v6 hazards: rotators, pushers, throwers, checkpoint lanterns, cave decor (most levels have none: this is then a no-op)
+  buildHazards(L) {
+    this.hazards = new HazardSystem(this, L, this.player)
+    this.hazards.solids.forEach(r => {
+      this.physics.add.collider(this.player, r)
+      this.physics.add.collider(this.enemies, r)
+      this.colliders.push(r)
+    })
+  }
+
+  setRespawn(x, y) { this.respawn = { x, y } }
+
+  // throw the player (rotator arm, snowball, pusher): replaces the velocity and locks the controls for ms
+  knockPlayer(vx, vy, ms) {
+    this.player.setVelocity(vx, vy)
+    this.knockUntil = this.gameTime + ms
   }
 
   setPose(tex) { this.feel.setPose(tex) }
@@ -240,7 +284,7 @@ export default class GameScene extends Phaser.Scene {
   // ---- level 1 tutorial hints --------------------------------------------------------------
   buildHints() {
     this.hints = []
-    if (this.levelNum !== 1) return
+    if (this.levelNum !== 1 || this.testId) return
     const touch = this.sys.game.device.input.touch
     const L = this.level
     const first = L.platforms[1]
@@ -272,7 +316,7 @@ export default class GameScene extends Phaser.Scene {
 
   // ---- HUD helpers ----------------------------------------------------------------------
   updateHud() {
-    this.hudLevel.setText('Level ' + this.levelNum + ' / ' + MAX_LEVEL)
+    this.hudLevel.setText(this.testId ? 'Test ' + this.testId + ': ' + this.level.name : 'Level ' + this.levelNum + ' / ' + MAX_LEVEL)
     this.hudPresents.setText('Presents ' + this.collected + ' / ' + this.totalPresents)
     this.hudScore.setText('Score ' + this.score)
     this.hudLives.setText('\u2665'.repeat(Math.max(0, this.lives)))
@@ -340,7 +384,10 @@ export default class GameScene extends Phaser.Scene {
     if (this.reduced) { skin.setAlpha(0.5); this.time.delayedCall(INVULN_MS, () => skin.setAlpha(1)) } // steady dim instead of blinking
     else this.tweens.add({ targets: skin, alpha: 0.25, duration: 90, yoyo: true, repeat: Math.floor(INVULN_MS / 180) - 1, onComplete: () => skin.setAlpha(1) })
     if (reason === 'fall') {
-      this.player.setPosition(this.level.startX, this.level.startY).setVelocity(0, 0)
+      // back to the last checkpoint lantern (or the start); the camera jumps there instead of panning through the level
+      this.player.body.reset(this.respawn.x, this.respawn.y)
+      this.knockUntil = 0
+      this.cameras.main.centerOn(this.respawn.x, this.respawn.y)
     }
   }
 
@@ -349,7 +396,7 @@ export default class GameScene extends Phaser.Scene {
     this.player.setVelocity(0, 0)
     this.audio.sfx('lose')
     this.time.delayedCall(700, () => {
-      this.scene.launch('GameOver', { level: this.levelNum, score: this.score, startScore: this.startScore })
+      this.scene.launch('GameOver', { level: this.levelNum, score: this.score, startScore: this.startScore, test: this.testId })
       this.scene.pause()
     })
   }
@@ -359,21 +406,23 @@ export default class GameScene extends Phaser.Scene {
     this.player.setVelocityX(0)
     this.audio.sfx('win')
     const next = Math.min(MAX_LEVEL, this.levelNum + 1)
-    unlockLevel(next)
-    if (this.score > loadSave().bestScore) updateSave({ bestScore: this.score })
+    if (!this.testId) { // prototype levels never touch the save
+      unlockLevel(next)
+      if (this.score > loadSave().bestScore) updateSave({ bestScore: this.score })
+    }
     const stats = {
       level: this.levelNum, score: this.score, startScore: this.startScore, presents: this.totalPresents,
-      stomps: this.stomps, lives: this.lives, timeMs: Math.round(this.gameTime)
+      stomps: this.stomps, lives: this.lives, timeMs: Math.round(this.gameTime), test: this.testId
     }
     this.time.delayedCall(800, () => {
-      this.scene.launch(this.levelNum >= MAX_LEVEL ? 'Win' : 'LevelComplete', stats)
+      this.scene.launch(this.levelNum >= MAX_LEVEL && !this.testId ? 'Win' : 'LevelComplete', stats)
       this.scene.pause()
     })
   }
 
   pauseGame() {
     if (this.state !== 'playing' || this.scene.isPaused() || this.scene.isActive('Pause')) return
-    this.scene.launch('Pause', { level: this.levelNum, startScore: this.startScore })
+    this.scene.launch('Pause', { level: this.levelNum, startScore: this.startScore, test: this.testId })
     this.scene.pause()
   }
 
@@ -430,7 +479,8 @@ export default class GameScene extends Phaser.Scene {
     if (onGround && !this.wasGround && this.lastVy > 160) this.feel.land(this.lastVy, body.center.x, body.bottom)
     this.wasGround = onGround
     if (!onGround) this.lastVy = body.velocity.y
-    this.feel.lookahead(dt, body.velocity.x)
+    this.feel.lookahead(dt, body.velocity.x, body.velocity.y, this.tall)
+    if (this.hazards) this.hazards.update()
     if (this.hints.length) this.updateHints()
 
     // pose (a two-frame gait while running)
@@ -441,14 +491,16 @@ export default class GameScene extends Phaser.Scene {
     // enemy patrol: reverse at the ends of the platform (limits are precomputed per platform)
     this.enemies.children.iterate(e => {
       if (!e || !e.active) return
+      if (e.y > this.level.killY) { e.disableBody(true, true); return }
       const p = e.patrol
+      if (!p) return // throwers stand still (HazardSystem drives them)
       if (e.x <= p.min) p.dir = 1
       else if (e.x >= p.max) p.dir = -1
       e.body.setVelocityX(p.speed * p.dir)
       e.setFlipX(p.dir > 0)
     })
 
-    if (this.player.y > this.level.worldHeight + 40) this.loseLife('fall')
+    if (this.player.y > this.level.killY) this.loseLife('fall')
   }
 
   // ---- teardown -------------------------------------------------------------------------
@@ -457,6 +509,8 @@ export default class GameScene extends Phaser.Scene {
     this.events.off(Phaser.Scenes.Events.RESUME, this.onResume, this)
     this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, this.onAdded)
     this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.afterPhysics, this)
+    if (this.hazards) this.hazards.destroy()
+    this.hazards = null
     if (this.feel) this.feel.destroy()
     this.feel = null
     this.tweens.killAll()

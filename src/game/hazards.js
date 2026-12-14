@@ -95,7 +95,7 @@ export function pusherState(p, t) {
   c -= PUSHER.WINDUP
   if (c < PUSHER.EXTEND) return { phase: 'extend', ext: p.stroke * (c / PUSHER.EXTEND), moving: 1 }
   c -= PUSHER.EXTEND
-  if (c < PUSHER.HOLD) return { phase: 'hold', ext: p.stroke, moving: 0 }
+  if (c < PUSHER.HOLD) return { phase: 'hold', ext: p.stroke, moving: 0, el: c }
   c -= PUSHER.HOLD
   return { phase: 'retract', ext: p.stroke * (1 - c / PUSHER.RETRACT), moving: -1 }
 }

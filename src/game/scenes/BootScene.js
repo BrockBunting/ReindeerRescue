@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { W, H, text, heading, setupCamera } from '../ui.js'
 import { queueCoreAssets, normalizeTextures } from '../assets.js'
 import AudioManager from '../audio.js'
+import { getTestLevel } from '../TestLevels.js'
 
 // Boot + Preload: loading bar, then builds the normalised runtime textures and the audio manager.
 export default class BootScene extends Phaser.Scene {
@@ -32,6 +33,10 @@ export default class BootScene extends Phaser.Scene {
     this.game.failedAssets = this.failed
     this.game.audio = new AudioManager(this.game)
     this.scene.launch('Debug') // hidden FPS overlay, toggled with F3 / backquote
-    this.scene.start('Title')
+    // dev-only prototype levels: /?debug&test=N jumps straight into test level N (see TestLevels.js, docs/DESIGN_PLAN_v6.md)
+    const q = typeof window !== 'undefined' ? window.location.search : ''
+    const test = /[?&]debug\b/.test(q) ? Number((/[?&]test=(\d+)/.exec(q) || [])[1]) : 0
+    if (test > 0 && getTestLevel(test)) this.scene.start('Game', { test, level: 1, score: 0 })
+    else this.scene.start('Title')
   }
 }
