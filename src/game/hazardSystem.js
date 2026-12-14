@@ -36,6 +36,7 @@ export default class HazardSystem {
     this.buildThrowers()
     this.buildCheckpoints()
     this.buildMplatforms()
+    if (this.movers.length) this.initMplatforms()
     this.buildCaves()
   }
 
@@ -367,12 +368,40 @@ export default class HazardSystem {
     }
   }
 
-  updateMplatforms(t) {
+  // The mover is driven once per Arcade *physics step* (fixed 1/60 s), never once per render frame: with n steps in a frame
+  // (n = 2..12 below 30 fps) a per-frame "velocity toward x(t + 1/60)" overshoots n-fold and diverges (review N7). After every step the
+  // body gets the velocity that lands it exactly on x(clock + 1/60) in the next step, so Arcade still carries the rider and the position
+  // stays on the pure function mplatX that the verifier samples. The step clock follows the hazard clock (scene.gameTime): it is re-synced
+  // once per frame (updateMplatforms) and slews at most 10 % per step, so a hitch (gameTime is clamped, physics is not) bleeds off
+  // invisibly instead of teleporting the platform and its rider.
+  initMplatforms() {
+    const dt = 1 / 60
     for (const M of this.movers) {
-      // drive the body toward x(t + dt): Arcade carries the rider and the position stays on the pure function the verifier uses
-      const dt = 1 / 60
-      M.img.body.setVelocityX((mplatX(M.cfg, t + dt) - M.img.body.x) / dt)
+      M.clock = 0; M.sync = 0
+      M.img.body.reset(mplatX(M.cfg, 0), M.cfg.y)
+      M.img.body.setVelocityX((mplatX(M.cfg, dt) - mplatX(M.cfg, 0)) / dt) // first step lands on x(dt)
     }
+    this.onWorldStep = d => this.stepMplatforms(d)
+    this.scene.physics.world.on(Phaser.Physics.Arcade.Events.WORLD_STEP, this.onWorldStep)
+  }
+
+  stepMplatforms(dt) {
+    const vmax = 2 * MPLAT.SPEED * (Math.PI / 2) // the sine ease peaks at SPEED * pi / 2; 2x that is a hard guard against any runaway
+    for (const M of this.movers) {
+      const lag = M.sync || 0 // seconds the step clock is behind (+) or ahead (-) of the hazard clock
+      const slew = Math.max(-0.1 * dt, Math.min(0.1 * dt, lag))
+      M.sync = lag - slew
+      M.clock += dt + slew
+      const b = M.img.body
+      let vx = (mplatX(M.cfg, M.clock + dt) - b.position.x) / dt
+      if (!Number.isFinite(vx)) vx = 0
+      b.setVelocityX(Math.max(-vmax, Math.min(vmax, vx)))
+    }
+  }
+
+  updateMplatforms(t) {
+    // once per render frame: tell every mover how far its step clock is from the hazard clock (gameTime / 1000)
+    for (const M of this.movers) M.sync = t - M.clock
   }
 
   // ---- ice cave decor ----------------------------------------------------------------------------------------------------------
@@ -421,6 +450,10 @@ export default class HazardSystem {
     this.updateCheckpoints(t)
   }
 
-  destroy() { this.scene = null; this.player = null }
+  destroy() {
+    if (this.onWorldStep && this.scene && this.scene.physics && this.scene.physics.world) this.scene.physics.world.off(Phaser.Physics.Arcade.Events.WORLD_STEP, this.onWorldStep)
+    this.onWorldStep = null
+    this.scene = null; this.player = null
+  }
 }
 void rotatorLength
