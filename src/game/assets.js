@@ -1,0 +1,269 @@
+// Single source of truth for every asset key, path and fallback.
+// Drop new art in public/assets/ using the filenames below and it just works (see ASSETS.md).
+import { PLAYER_BODY_W, PLAYER_BODY_H } from './physics.js'
+
+export const ASSET_DIR = 'assets/' // relative to index.html, works with base './'
+
+// ---- raw files -------------------------------------------------------------------------
+// key -> file. All sprite files are transparent PNGs of ANY size; they are auto-trimmed and
+// scaled at load time (see normalizeTextures) so the designer never has to match pixel sizes.
+export const SPRITE_FILES = {
+  reindeer_idle: 'reindeer_idle.png',
+  reindeer_run: 'reindeer_run.png',
+  reindeer_jump: 'reindeer_jump.png',
+  present: 'present.png',
+  enemy: 'enemy.png',
+  platform: 'platform.png'
+}
+
+// 16:9 images, any resolution >= 960x540. bg_night is needed by the title screen, the rest
+// are loaded on demand by the first level that uses them.
+export const BACKGROUND_FILES = {
+  bg_night: 'bg_night.jpg',
+  bg_village: 'bg_village.jpg',
+  bg_aurora: 'bg_aurora.jpg'
+}
+export const BACKGROUND_SKY = {
+  bg_night: ['#0a1628', '#1d3b66'],
+  bg_village: ['#2b5a8c', '#a9d3f0'],
+  bg_aurora: ['#06132a', '#1f7a6a']
+}
+
+// Optional: the game runs silently if this is missing or can't be decoded.
+export const AUDIO_FILES = { bgm: ['bgm.mp3'] }
+
+// ---- runtime textures (what the game actually uses) ----------------------------------
+export const TEX = {
+  idle: 'spr_idle',
+  run: 'spr_run',
+  jump: 'spr_jump',
+  present: 'spr_present',
+  enemy: 'spr_enemy',
+  platform: 'spr_platform',
+  ground: 'spr_ground',
+  spark: 'spr_spark',
+  flake: 'spr_flake'
+}
+
+export const PLAYER_CELL = { w: 64, h: 64 } // all three reindeer poses share this cell
+export const PLAYER_HEIGHT = 56 // idle pose is scaled so its trimmed art is this tall
+export const PRESENT_SIZE = 36
+export const ENEMY_CELL = { w: 50, h: 46 }
+export const ENEMY_BODY = { w: 36, h: 40 }
+export const PLATFORM_TEX = { w: 432, h: 72 } // stretched to every platform's size at draw time
+export const GROUND_TEX = { w: 320, h: 80 } // one seamless (mirrored) repeat unit for the ground strip
+
+export const PLAYER_BODY_OFFSET = {
+  x: (PLAYER_CELL.w - PLAYER_BODY_W) / 2,
+  y: PLAYER_CELL.h - PLAYER_BODY_H // feet are aligned to the bottom of the cell
+}
+
+// ---- loading -----------------------------------------------------------------------------
+export function queueCoreAssets(loader) {
+  loader.setPath(ASSET_DIR)
+  for (const [key, file] of Object.entries(SPRITE_FILES)) loader.image(key, file)
+  loader.image('bg_night', BACKGROUND_FILES.bg_night)
+  for (const [key, files] of Object.entries(AUDIO_FILES)) loader.audio(key, files)
+}
+
+export function queueBackground(loader, key) {
+  loader.setPath(ASSET_DIR)
+  loader.image(key, BACKGROUND_FILES[key])
+}
+
+// ---- helpers: bbox + high quality downscale -------------------------------------------
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(w))
+  c.height = Math.max(1, Math.round(h))
+  return c
+}
+
+function alphaBBox(img) {
+  const w = img.width, h = img.height
+  const c = makeCanvas(w, h)
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(img, 0, 0)
+  const d = ctx.getImageData(0, 0, w, h).data
+  let minX = w, minY = h, maxX = -1, maxY = -1
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 40) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+  if (maxX < 0) return { x: 0, y: 0, w, h }
+  return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
+}
+
+// draw a source rect into a destination rect, halving step by step so big downscales stay sharp
+function drawScaled(img, sb, ctx, dx, dy, dw, dh) {
+  let cur = img, sx = sb.x, sy = sb.y, sw = sb.w, sh = sb.h
+  while (sw > dw * 2 && sh > dh * 2) {
+    const nw = Math.max(Math.ceil(sw / 2), 1), nh = Math.max(Math.ceil(sh / 2), 1)
+    const t = makeCanvas(nw, nh)
+    const tc = t.getContext('2d')
+    tc.imageSmoothingQuality = 'high'
+    tc.drawImage(cur, sx, sy, sw, sh, 0, 0, nw, nh)
+    cur = t; sx = 0; sy = 0; sw = nw; sh = nh
+  }
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(cur, sx, sy, sw, sh, dx, dy, dw, dh)
+}
+
+function sourceOf(scene, key, failed) {
+  if (failed && failed.has(key)) return null
+  if (!scene.textures.exists(key)) return null
+  const img = scene.textures.get(key).getSourceImage()
+  return img && img.width > 1 && img.height > 1 ? img : null
+}
+
+// ---- fallback art (used when a file is missing/corrupt) -------------------------------
+const FALLBACK = {
+  reindeer(ctx, w, h, pose) {
+    const bob = pose === 'jump' ? -4 : 0
+    ctx.fillStyle = '#8b5a2b'
+    ctx.fillRect(w * 0.28, h * 0.52 + bob, w * 0.42, h * 0.22) // body
+    ctx.fillRect(w * 0.3, h * 0.72 + bob, 5, h * 0.26 - bob) // legs
+    ctx.fillRect(w * 0.6, h * 0.72 + bob, 5, h * 0.26 - bob)
+    ctx.beginPath(); ctx.arc(w * 0.72, h * 0.4 + bob, 9, 0, 7); ctx.fill() // head
+    ctx.strokeStyle = '#5d3a1a'; ctx.lineWidth = 2
+    ctx.beginPath(); ctx.moveTo(w * 0.7, h * 0.3 + bob); ctx.lineTo(w * 0.66, h * 0.12); ctx.moveTo(w * 0.76, h * 0.3 + bob); ctx.lineTo(w * 0.82, h * 0.12); ctx.stroke()
+    ctx.fillStyle = '#e53935'
+    ctx.beginPath(); ctx.arc(w * 0.82, h * 0.42 + bob, 3.5, 0, 7); ctx.fill() // nose
+  },
+  present(ctx, w, h) {
+    ctx.fillStyle = '#d32f2f'; ctx.fillRect(2, 8, w - 4, h - 10)
+    ctx.fillStyle = '#ffd54f'; ctx.fillRect(w / 2 - 3, 8, 6, h - 10); ctx.fillRect(2, h / 2, w - 4, 6)
+    ctx.beginPath(); ctx.arc(w / 2 - 6, 6, 6, 0, 7); ctx.arc(w / 2 + 6, 6, 6, 0, 7); ctx.fill()
+  },
+  enemy(ctx, w, h) {
+    ctx.fillStyle = '#f5f9ff'
+    ctx.beginPath(); ctx.arc(w / 2, h - 13, 13, 0, 7); ctx.fill()
+    ctx.beginPath(); ctx.arc(w / 2, h * 0.34, 9, 0, 7); ctx.fill()
+    ctx.fillStyle = '#222'; ctx.fillRect(w / 2 - 8, h * 0.06, 16, 7)
+    ctx.fillRect(w / 2 - 4, h * 0.3, 2, 2); ctx.fillRect(w / 2 + 2, h * 0.3, 2, 2)
+    ctx.fillStyle = '#ff9800'; ctx.fillRect(w / 2, h * 0.36, 8, 3)
+  },
+  platform(ctx, w, h) {
+    ctx.fillStyle = '#6d4c2f'; ctx.fillRect(0, 6, w, h - 6)
+    ctx.fillStyle = '#f4f9ff'; ctx.fillRect(0, 0, w, 14)
+  }
+}
+
+function newTexture(scene, key, canvas) {
+  if (scene.textures.exists(key)) scene.textures.remove(key)
+  scene.textures.addCanvas(key, canvas)
+}
+
+// ---- build every runtime texture from whatever loaded (or a fallback) ----------------
+export function normalizeTextures(scene, failed) {
+  const idleImg = sourceOf(scene, 'reindeer_idle', failed)
+  const idleBox = idleImg ? alphaBBox(idleImg) : null
+  const scale = idleBox ? PLAYER_HEIGHT / idleBox.h : 1
+  const missing = []
+
+  for (const [srcKey, texKey, pose] of [
+    ['reindeer_idle', TEX.idle, 'idle'], ['reindeer_run', TEX.run, 'run'], ['reindeer_jump', TEX.jump, 'jump']
+  ]) {
+    const c = makeCanvas(PLAYER_CELL.w, PLAYER_CELL.h)
+    const ctx = c.getContext('2d')
+    const img = sourceOf(scene, srcKey, failed)
+    if (img && idleBox) {
+      const b = alphaBBox(img)
+      let s = scale
+      const maxW = PLAYER_CELL.w - 2, maxH = PLAYER_CELL.h - 2
+      s = Math.min(s, maxW / b.w, maxH / b.h)
+      const dw = b.w * s, dh = b.h * s
+      drawScaled(img, b, ctx, (PLAYER_CELL.w - dw) / 2, PLAYER_CELL.h - dh, dw, dh)
+    } else {
+      missing.push(srcKey)
+      FALLBACK.reindeer(ctx, PLAYER_CELL.w, PLAYER_CELL.h, pose)
+    }
+    newTexture(scene, texKey, c)
+  }
+
+  // present: centred, fitted into a square
+  {
+    const c = makeCanvas(PRESENT_SIZE, PRESENT_SIZE), ctx = c.getContext('2d')
+    const img = sourceOf(scene, 'present', failed)
+    if (img) {
+      const b = alphaBBox(img), s = Math.min(PRESENT_SIZE / b.w, PRESENT_SIZE / b.h)
+      drawScaled(img, b, ctx, (PRESENT_SIZE - b.w * s) / 2, (PRESENT_SIZE - b.h * s) / 2, b.w * s, b.h * s)
+    } else { missing.push('present'); FALLBACK.present(ctx, PRESENT_SIZE, PRESENT_SIZE) }
+    newTexture(scene, TEX.present, c)
+  }
+
+  // enemy: bottom-aligned
+  {
+    const { w, h } = ENEMY_CELL
+    const c = makeCanvas(w, h), ctx = c.getContext('2d')
+    const img = sourceOf(scene, 'enemy', failed)
+    if (img) {
+      const b = alphaBBox(img), s = Math.min((w - 2) / b.w, (h - 1) / b.h)
+      drawScaled(img, b, ctx, (w - b.w * s) / 2, h - b.h * s, b.w * s, b.h * s)
+    } else { missing.push('enemy'); FALLBACK.enemy(ctx, w, h) }
+    newTexture(scene, TEX.enemy, c)
+  }
+
+  // platform: trimmed art stretched to a standard strip (stretched again to each platform)
+  {
+    const { w, h } = PLATFORM_TEX
+    const c = makeCanvas(w, h), ctx = c.getContext('2d')
+    const img = sourceOf(scene, 'platform', failed)
+    if (img) drawScaled(img, alphaBBox(img), ctx, 0, 0, w, h)
+    else { missing.push('platform'); FALLBACK.platform(ctx, w, h) }
+    newTexture(scene, TEX.platform, c)
+
+    // ground: the middle of the platform art (no rounded end caps) + its mirror image, so the
+    // repeat joins are seamless; drawn at the real ground height so no tile scaling is needed
+    const { w: gw, h: gh } = GROUND_TEX
+    const g = makeCanvas(gw * 2, gh), gctx = g.getContext('2d')
+    gctx.imageSmoothingQuality = 'high'
+    gctx.drawImage(c, w * 0.15, 0, w * 0.7, h, 0, 0, gw, gh)
+    gctx.save(); gctx.translate(gw * 2, 0); gctx.scale(-1, 1)
+    gctx.drawImage(c, w * 0.15, 0, w * 0.7, h, 0, 0, gw, gh)
+    gctx.restore()
+    newTexture(scene, TEX.ground, g)
+  }
+
+  // tiny effect textures (always generated, no file needed)
+  {
+    const c = makeCanvas(8, 8), ctx = c.getContext('2d')
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(4, 4, 3.5, 0, 7); ctx.fill()
+    newTexture(scene, TEX.spark, c)
+    const f = makeCanvas(6, 6), fc = f.getContext('2d')
+    const g = fc.createRadialGradient(3, 3, 0, 3, 3, 3)
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)')
+    fc.fillStyle = g; fc.fillRect(0, 0, 6, 6)
+    newTexture(scene, TEX.flake, f)
+  }
+
+  // free the big source images, we only keep the small normalised textures
+  for (const key of Object.keys(SPRITE_FILES)) if (scene.textures.exists(key)) scene.textures.remove(key)
+  return missing
+}
+
+// Make sure a background texture exists (loaded file, or a generated gradient sky).
+export function ensureBackground(scene, key, failed) {
+  const img = sourceOf(scene, key, failed)
+  if (img) return key
+  if (scene.textures.exists(key)) scene.textures.remove(key)
+  const c = makeCanvas(960, 540), ctx = c.getContext('2d')
+  const [top, bottom] = BACKGROUND_SKY[key] || BACKGROUND_SKY.bg_night
+  const g = ctx.createLinearGradient(0, 0, 0, 540)
+  g.addColorStop(0, top); g.addColorStop(1, bottom)
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 960, 540)
+  ctx.fillStyle = 'rgba(255,255,255,0.8)'
+  let seed = 7
+  for (let i = 0; i < 70; i++) { seed = (seed * 16807) % 2147483647; const x = seed % 960; seed = (seed * 16807) % 2147483647; const y = seed % 300; ctx.fillRect(x, y, 2, 2) }
+  ctx.fillStyle = '#e8f1fb'
+  ctx.beginPath(); ctx.moveTo(0, 540); for (let x = 0; x <= 960; x += 60) ctx.lineTo(x, 470 + 18 * Math.sin(x * 0.02)); ctx.lineTo(960, 540); ctx.fill()
+  newTexture(scene, key, c)
+  return key
+}
