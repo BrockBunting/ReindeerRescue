@@ -11,7 +11,11 @@ const T = PLATFORM_H
 const GROUND_H = 80
 
 // ---- tiny builders (left edge + surface top; everything snaps to the 16 px design grid by hand) ----
-const plat = (left, top, w, kind = 'plat') => ({ x: left + w / 2, y: top + T / 2, width: w, height: T, kind })
+// one-way shelves ('oneway_cave' / 'oneway_snow') are 13 gp thick, a multiple of 32 wide (>= 64): image top = collision line
+const isOneWay = kind => typeof kind === 'string' && kind.startsWith('oneway')
+const plat = (left, top, w, kind = 'plat') => isOneWay(kind)
+  ? { x: left + w / 2, y: top + 6.5, width: w, height: 13, kind }
+  : { x: left + w / 2, y: top + T / 2, width: w, height: T, kind }
 const slab = (left, top, w, h = GROUND_H, kind = 'ground') => ({ x: left + w / 2, y: top + h / 2, width: w, height: h, kind, isGround: kind === 'ground' })
 const present = (x, top) => ({ x, y: top - PRESENT_OFFSET + T / 2 }) // standing on a platform whose surface is at 'top'
 const floating = (x, y) => ({ x, y, floating: true })
@@ -40,7 +44,9 @@ function ledgeRoute(seed, { x, top, count = 60, untilTop = null, minX, maxX, ris
   let dir = 1
   let left = x, t = top
   for (let i = 0; i < count; i++) {
-    const w = Math.round((width[0] + rand() * (width[1] - width[0])) / 16) * 16
+    const k = typeof kind === 'function' ? kind(i) : kind
+    let w = Math.round((width[0] + rand() * (width[1] - width[0])) / 16) * 16
+    if (isOneWay(k)) w = Math.max(64, Math.round(w / 32) * 32)
     const dy = Math.round((stepY[0] + rand() * (stepY[1] - stepY[0])) / 8) * 8
     const g = Math.round((gap[0] + rand() * (gap[1] - gap[0])) / 8) * 8
     let nl
@@ -49,7 +55,7 @@ function ledgeRoute(seed, { x, top, count = 60, untilTop = null, minX, maxX, ris
     if (nl < minX || nl + w > maxX) { dir = -dir; if (dir > 0) nl = left + (out.length ? out[out.length - 1].width : 0) + g; else nl = left - g - w; if (nl < minX || nl + w > maxX) nl = Math.max(minX, Math.min(maxX - w, nl)) }
     t = rise ? t - dy : t + dy
     if (untilTop !== null) t = rise ? Math.max(t, untilTop) : Math.min(t, untilTop)
-    out.push(plat(nl, t, w, kind))
+    out.push(plat(nl, t, w, k))
     left = nl
     if (untilTop !== null && t === untilTop) break
   }
@@ -144,7 +150,7 @@ function t4() {
 // T5  Vertical Climb: 1920 x 1080 (2 screens). Ledges zig-zag up 880 px with a pusher, a rotator, a thrower, a pit and two checkpoints.
 function t5() {
   const W = 1920, H = 1080, G = 1000
-  const route = ledgeRoute(5, { x: 300, top: G, count: 14, minX: 160, maxX: W - 200, rise: true })
+  const route = ledgeRoute(8, { x: 300, top: G, count: 14, minX: 160, maxX: W - 200, rise: true, kind: i => (i % 2 ? 'oneway_snow' : 'plat') })
   const platforms = [slab(0, G, 700, 80), slab(820, G, W - 820, 80), ...route]
   const L = route
   const lastTop = topOf(L[L.length - 1])
@@ -166,14 +172,14 @@ function t5() {
 function t6() {
   const W = 2880, H = 1620, S = 420, CF = 1500
   // entrance shaft x 560..800, exit shaft x 2200..2440 (both 240 wide); ledges zig-zag inside them
-  const down = ledgeRoute(61, { x: 568, top: S + 100, untilTop: CF - 64, minX: 568, maxX: 792, rise: false, kind: 'ledge', width: [96, 104], gap: [32, 56], stepY: [64, 76] })
-  const up = ledgeRoute(62, { x: 2208, top: CF, untilTop: S + 84, minX: 2208, maxX: 2432, rise: true, kind: 'ledge', width: [96, 104], gap: [32, 56], stepY: [64, 76] })
+  const down = ledgeRoute(61, { x: 568, top: S + 100, untilTop: CF - 64, minX: 568, maxX: 792, rise: false, kind: 'oneway_cave', width: [96, 104], gap: [32, 56], stepY: [64, 76] })
+  const up = ledgeRoute(62, { x: 2208, top: CF, untilTop: S + 84, minX: 2208, maxX: 2432, rise: true, kind: 'oneway_cave', width: [96, 104], gap: [32, 56], stepY: [64, 76] })
   const platforms = [
     slab(0, S, 560, 100), slab(800, S, 1400, 100), slab(2440, S, 440, 100),             // snowy surface with two shafts
     slab(0, CF, 1160, 120, 'ice'), slab(1340, CF, 1540, 120, 'ice'),                      // cave floor with a pit
     ...down, ...up,
-    plat(1180, CF - 90, 140, 'ledge'),                                                    // stepping stone over the pit
-    plat(1560, CF - 150, 128, 'ledge'), plat(1860, CF - 110, 128, 'ledge')                // cave ledges (off-path presents)
+    plat(1180, CF - 90, 128, 'oneway_cave'),                                                    // stepping stone over the pit
+    plat(1560, CF - 150, 128, 'oneway_cave'), plat(1860, CF - 110, 128, 'oneway_cave')                // cave ledges (off-path presents)
   ]
   const pick = (arr, i) => arr[Math.min(i, arr.length - 1)]
   const d5 = pick(down, 5), u4 = pick(up, 4), u9 = pick(up, 9)
@@ -187,7 +193,7 @@ function t6() {
     throwers: [thrower(2000, CF, { windup: 0.65, speed: 240, cooldown: 3.2 })],
     checkpoints: [lantern(1000, CF), lantern(2100, CF)],
     // backdrop covers everything under the surface line to the bottom of the world (shaft openings + the pit); 'ceil' = underside of the rock lid
-    caves: [{ x: 0, y: S, w: W, h: H - S, ceil: S + 100 }]
+    caves: [{ x: 0, y: S, w: W, h: H - S, ceil: S + 100 }], caveTheme: 'cave', shafts: [{ x0: 560, x1: 800, lidTop: S }, { x0: 2200, x1: 2440, lidTop: S }]
   }
 }
 

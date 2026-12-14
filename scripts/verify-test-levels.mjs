@@ -60,7 +60,9 @@ function walkFraction(level, box) {
 }
 
 const summary = []
+const ONLY = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7)
 for (const level of TEST_LEVELS) {
+  if (ONLY && String(level.id) !== ONLY) continue
   console.log('T' + level.id + '  ' + level.name + '   (' + level.worldWidth + ' x ' + level.worldHeight + ')')
   const plats = level.platforms
   const boxes = plats.map(boxOf)

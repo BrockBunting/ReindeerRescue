@@ -3,7 +3,7 @@ import { generateLevel } from '../LevelGenerator.js'
 import { MAX_LEVEL, clampLevel } from '../config.js'
 import { getTestLevel } from '../TestLevels.js'
 import HazardSystem from '../hazardSystem.js'
-import { queueV3, applyV3Art, slabTexture, ledgeTexture } from '../v3art.js'
+import { queueV3, applyV3Art, groupsFor, slabChunks, slabBake, ledgeTexture, hasGroup } from '../v3art.js'
 import {
   RUN_SPEED, JUMP_V, COYOTE_MS, JUMP_BUFFER_MS, PLAYER_BODY_W, PLAYER_BODY_H
 } from '../physics.js'
@@ -45,17 +45,17 @@ export default class GameScene extends Phaser.Scene {
       this.load.on('loaderror', f => this.game.failedAssets && this.game.failedAssets.add(f.key))
       queueBackground(this.load, key)
     }
-    // designer art v3 (hazards, caves): only the prototype levels load it, once per page; missing files fall back to placeholders
-    if (this.testId && !this.game.v3Tried) {
+    // designer art v3 (hazards, caves, one-way ledges): only the levels that use a group load it, once per page; missing files fall back to placeholders
+    if (groupsFor(this.level).size || (this.level.caves || []).length) {
       this.load.on('loaderror', f => this.game.failedAssets && this.game.failedAssets.add(f.key))
-      queueV3(this.load)
+      queueV3(this.load, this.level)
     }
   }
 
   create() {
     this.audio = this.game.audio
     const L = this.level
-    if (this.testId && !this.game.v3Tried) { this.game.v3Tried = true; applyV3Art(this) }
+    if (groupsFor(L).size || (L.caves || []).length) applyV3Art(this, L)
     // Two cameras: main (world, zoomed by RES) and a fixed HUD camera. Objects made inside
     // hudMode() render only on the HUD camera, everything else only on the main camera.
     setupCamera(this)
@@ -142,16 +142,25 @@ export default class GameScene extends Phaser.Scene {
         this.colliders.push(g)
       } else if (p.kind === 'ice') {
         // designer cave tiles (32 gp autotile, baked into one texture per slab) or the generated placeholder tile
-        const g = this.game.v3Art && this.textures.exists('v3_cave_fill')
-          ? this.add.image(p.x, p.y, slabTexture(this, 'spr_slab_' + this.testId + '_' + Math.round(p.x) + '_' + Math.round(p.y), p, L.worldWidth, L.worldHeight)).setScale(1 / RES).setDepth(1)
-          : this.add.tileSprite(p.x, p.y, p.width, p.height, TEX.ice).setTileScale(1 / RES).setDepth(1)
+        let g
+        if (hasGroup(this, 'cave')) {
+          slabChunks(this, p, L.worldWidth, L.worldHeight).forEach(c => this.add.image(c.x, c.y, c.key).setOrigin(0, 0).setScale(1 / slabBake()).setDepth(1))
+          g = this.add.rectangle(p.x, p.y, p.width, p.height).setVisible(false) // one static body per slab, the chunks are only pictures
+        } else g = this.add.tileSprite(p.x, p.y, p.width, p.height, TEX.ice).setTileScale(1 / RES).setDepth(1)
         this.physics.add.existing(g, true)
         this.colliders.push(g)
       } else {
-        const lt = p.kind === 'ledge' && this.game.v3Art ? ledgeTexture(this, p.width) : null
+        const oneWay = p.kind === 'oneway_cave' || p.kind === 'oneway_snow'
+        const grp = p.kind === 'oneway_snow' ? 'snow' : 'cave'
+        const lt = (p.kind === 'ledge' || oneWay) && hasGroup(this, grp) ? ledgeTexture(this, p.width, p.kind) : null
         const s = this.platforms.create(p.x, p.y, lt || TEX.platform).setDepth(1)
         s.setDisplaySize(p.width, p.height).refreshBody()
         if (p.kind === 'ledge' && !lt) s.setTint(0xa8d8ff) // icy ledge (placeholder)
+        if (oneWay) {
+          // jump-through shelf: only the top collides (image top = collision line, 13 gp tall)
+          s.body.checkCollision.down = false; s.body.checkCollision.left = false; s.body.checkCollision.right = false
+          if (!lt) s.setTint(p.kind === 'oneway_cave' ? 0xcfeeff : 0xd8c08a)
+        }
       }
     })
 

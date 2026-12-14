@@ -171,6 +171,26 @@ const cam1 = await ev(() => { const g = window.__rr.scene.getScene('Game'); cons
 check('vertical camera follows the player up and stays in the bounds', cam1.sy < cam0.sy - 100 && cam1.sy >= -2, JSON.stringify({ cam0, cam1 }))
 await shot('mech-vertical-camera-top')
 
+// ---- one-way shelves (T6 cave ledges, T5 snow planks): jump up through from below, land on top ----
+for (const [lvl, kind] of [[6, 'oneway_cave'], [5, 'oneway_snow']]) {
+  await open(lvl)
+  const ow = await ev(kind => {
+    const g = window.__rr.scene.getScene('Game')
+    const p = g.level.platforms.find(q => q.kind === kind)
+    const top = p.y - p.height / 2
+    g.invulnUntil = 0
+    g.player.body.reset(p.x, top + 52) // body bottom = y + 32: the player's head is inside the shelf's column, feet below it
+    g.player.body.setVelocityY(-460)
+    g.cameras.main.centerOn(p.x, top)
+    window.__ow = { top, h: p.height, bodyH: 0 }
+    return { top, h: p.height }
+  }, kind)
+  await sleep(1600)
+  const o2 = await ev(() => { const g = window.__rr.scene.getScene('Game'); const b = g.player.body; return { bottom: b.bottom, down: b.blocked.down || b.touching.down, top: window.__ow.top } })
+  check(kind + ' shelf is ' + ow.h + ' gp thick and you can jump up through it and land on top', ow.h === 13 && o2.down && Math.abs(o2.bottom - o2.top) < 1.5, JSON.stringify(o2))
+  await shot('mech-oneway-' + kind)
+}
+
 // ---- ice cave (T6) ----
 await open(6)
 await tp(300, 1400)

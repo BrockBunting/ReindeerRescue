@@ -11,7 +11,7 @@ import {
   boxesOverlap, aimThrow
 } from './hazards.js'
 import { isReducedMotion } from './settings.js'
-import { TEX3 } from './v3art.js'
+import { TEX3, cavebgKey } from './v3art.js'
 
 const HW = PLAYER_BODY_W / 2
 const near = (a, b, d) => Math.abs(a - b) < d
@@ -29,6 +29,7 @@ export default class HazardSystem {
     this.checkpoints = []
     this.solids = [] // extra static solids (pusher blocks) for the scene's colliders
     this.balls = null
+    this.buildFxPools()
     this.buildRotators()
     this.buildPushers()
     this.buildThrowers()
@@ -38,7 +39,32 @@ export default class HazardSystem {
 
   get t() { return this.scene.gameTime / 1000 }
   pbox() { const b = this.player.body; return { l: b.left, r: b.right, t: b.top, b: b.bottom } }
-  levelSolids() { return this.scene.level.platforms.map(p => ({ l: p.x - p.width / 2, r: p.x + p.width / 2, t: p.y - p.height / 2, b: p.y + p.height / 2 })) }
+  levelSolids() { return this.scene.level.platforms.filter(p => !p.kind || !p.kind.startsWith('oneway')).map(p => ({ l: p.x - p.width / 2, r: p.x + p.width / 2, t: p.y - p.height / 2, b: p.y + p.height / 2 })) }
+
+  // pooled one-shot sprites for the push puff (4 frames @ 16 fps) and the snowball trail (3 frames @ 16 fps); art only
+  buildFxPools() {
+    const s = this.scene
+    this.puffs = []; this.trails = []
+    if (!this.art) return
+    if ((this.level.pushers || []).length) for (let i = 0; i < 4; i++) this.puffs.push({ img: s.add.image(0, 0, TEX3.puff[0]).setScale(1 / RES).setDepth(8).setVisible(false), t0: 0 })
+    if ((this.level.throwers || []).length) for (let i = 0; i < 16; i++) this.trails.push({ img: s.add.image(0, 0, TEX3.trail[0]).setScale(1 / RES).setDepth(4.4).setVisible(false), t0: 0 })
+  }
+
+  fxStep(list, frames, t) {
+    for (const o of list) {
+      if (!o.img.visible) continue
+      const f = Math.floor((t - o.t0) * 16)
+      if (f >= frames.length) o.img.setVisible(false)
+      else o.img.setTexture(frames[f])
+    }
+  }
+
+  spawnFx(list, frames, x, y, t) {
+    const o = list.find(q => !q.img.visible) || list[0]
+    if (!o) return
+    o.t0 = t
+    o.img.setTexture(frames[0]).setPosition(x, y).setVisible(true)
+  }
 
   // ---- rotators --------------------------------------------------------------------------------------------------------------
   buildRotators() {
@@ -123,7 +149,8 @@ export default class HazardSystem {
       if (st.phase !== P.phase) {
         const close = near(px, p.x, 520)
         if (st.phase === 'windup' && close) this.scene.audio.sfx('tell')
-        if (st.phase === 'extend' && close) this.scene.audio.sfx('push')
+        if (st.phase === 'extend' && close) { this.scene.audio.sfx('push'); this.spawnFx(this.puffs, TEX3.puff, p.dir > 0 ? hb.r : hb.l, p.y, t) }
+        if (st.phase === 'hold' && close && P.lastPush && this.scene.gameTime - P.lastPush < 400) this.spawnFx(this.puffs, TEX3.puff, p.dir > 0 ? hb.r : hb.l, p.y, t) // it shoved something
         P.phase = st.phase
       }
       // push: only while the head is moving out or holding; heads never push on the way back
@@ -238,8 +265,13 @@ export default class HazardSystem {
     for (const b of this.balls.getChildren()) {
       if (!b.active) continue
       if (t - b.born > THROWER.LIFE_MS / 1000 || b.y > this.level.killY) b.disableBody(true, true)
-      else b.rotation += 0.2
+      else {
+        b.rotation += 0.2
+        if (this.trails.length && t - (b.trailAt || 0) >= 0.045) { b.trailAt = t; this.spawnFx(this.trails, TEX3.trail, b.x, b.y, t) } // one puff every 45 ms under the ball
+      }
     }
+    this.fxStep(this.trails, TEX3.trail, t)
+    this.fxStep(this.puffs, TEX3.puff, t)
     if (this.splats) for (const sp of this.splats) {
       if (!sp.img.visible) continue
       const f = Math.floor((t - sp.t0) * (sp.kind === 'g' ? 14 : 16))
@@ -311,14 +343,22 @@ export default class HazardSystem {
   buildCaves() {
     const s = this.scene, solids = this.levelSolids()
     this.caveRects = this.level.caves || []
+    // snow cornices on the shaft rims (art only): left wall of an opening at x0, right wall at x1
+    if (this.art && s.textures.exists(TEX3.rimL)) {
+      for (const sh of this.level.shafts || []) {
+        s.add.image(sh.x0 - 18, sh.lidTop - 4, TEX3.rimL).setOrigin(0, 0).setScale(1 / RES).setDepth(1.2)
+        s.add.image(sh.x1 - 10, sh.lidTop - 4, TEX3.rimR).setOrigin(0, 0).setScale(1 / RES).setDepth(1.2)
+      }
+    }
     for (const c of this.caveRects) {
       // backdrop: a grid of plain images of the (baked) backdrop texture. A TileSprite would allocate its own w x h canvas (13 MB for the T6 cave)
-      const k = this.art && s.game.cavebgScale ? s.game.cavebgScale : RES
-      const src = s.textures.get(TEX.cavebg).getSourceImage(), tw = src.width / k, th = src.height / k // tile size in gp
+      const bgKey = this.art && s.textures.exists(cavebgKey(this.level.caveTheme)) ? cavebgKey(this.level.caveTheme) : TEX.cavebg
+      const k = bgKey !== TEX.cavebg && s.game.cavebgScale ? s.game.cavebgScale : RES
+      const src = s.textures.get(bgKey).getSourceImage(), tw = src.width / k, th = src.height / k // tile size in gp
       for (let ty = c.y; ty < c.y + c.h; ty += th) {
         for (let tx = c.x; tx < c.x + c.w; tx += tw) {
           const cw = Math.min(tw, c.x + c.w - tx), ch = Math.min(th, c.y + c.h - ty)
-          const im = s.add.image(tx, ty, TEX.cavebg).setOrigin(0, 0).setScale(1 / k).setDepth(-5)
+          const im = s.add.image(tx, ty, bgKey).setOrigin(0, 0).setScale(1 / k).setDepth(-5)
           if (cw < tw || ch < th) im.setCrop(0, 0, cw * k, ch * k)
         }
       }

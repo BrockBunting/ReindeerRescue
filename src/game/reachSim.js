@@ -9,7 +9,9 @@ import { hazardContact, playerBox } from './hazards.js'
 
 export const DT = 1 / 60
 export const HW = PLAYER_BODY_W / 2
-export const boxOf = p => ({ l: p.x - p.width / 2, r: p.x + p.width / 2, t: p.y - p.height / 2, b: p.y + p.height / 2 })
+// oneWay: a jump-through shelf (Arcade checkCollision.down/left/right = false): only collides when landing from above
+export const boxOf = p => ({ l: p.x - p.width / 2, r: p.x + p.width / 2, t: p.y - p.height / 2, b: p.y + p.height / 2, oneWay: !!(p.kind && p.kind.startsWith('oneway')) })
+const ONEWAY_TOL = 3 // Arcade's overlap bias is 4: a body that comes back down within 4 px of the top still lands (kept 1 px conservative)
 
 /**
  * Simulate one move. boxes: array of solid boxes {l,r,t,b}. Returns { landed (index or -1), x, bottom, frames, path? }.
@@ -24,7 +26,7 @@ export function simulate(boxes, { x0, bottom0, jump = true, dir = 1, hold = 9999
       x += dir * RUN_SPEED * DT
       for (let i = 0; i < boxes.length; i++) {
         const bx = boxes[i]
-        if (x + HW > bx.l && x - HW < bx.r && bottom > bx.t && bottom - PLAYER_BODY_H < bx.b) x = dir > 0 ? bx.l - HW : bx.r + HW
+        if (!bx.oneWay && x + HW > bx.l && x - HW < bx.r && bottom > bx.t && bottom - PLAYER_BODY_H < bx.b) x = dir > 0 ? bx.l - HW : bx.r + HW
       }
     }
     const prev = bottom
@@ -32,6 +34,10 @@ export function simulate(boxes, { x0, bottom0, jump = true, dir = 1, hold = 9999
     for (let i = 0; i < boxes.length; i++) {
       const bx = boxes[i]
       if (x + HW > bx.l && x - HW < bx.r && bottom > bx.t && bottom - PLAYER_BODY_H < bx.b) {
+        if (bx.oneWay) {
+          if (vy > 0 && prev <= bx.t + ONEWAY_TOL) { if (trace) path.push([x, bx.t]); return { landed: i, x, bottom: bx.t, frames: f + 1, path } }
+          continue // jumping up through it, or falling past it
+        }
         if (vy > 0 && prev <= bx.t + 0.001) { if (trace) path.push([x, bx.t]); return { landed: i, x, bottom: bx.t, frames: f + 1, path } }
         if (vy < 0) { bottom = bx.b + PLAYER_BODY_H; vy = 0 }
       }
