@@ -152,7 +152,7 @@ check('bgm decoded and playing after first input, single instance', aud.hasFile 
     const game = window.__rr; game.loop.sleep(); window.__origRender = game.renderer.render; game.renderer.render = () => {}
     const g = game.scene.getScene('Game'); g.invulnUntil = 1e12; g.player.body.reset(60, 100); g.player.setVelocity(0, 0); g.player.body.setAllowGravity(false)
     let now = performance.now(); const STEP = 1000 / 60
-    const list = g.enemies.getChildren().filter(e => e.active)
+    const list = g.enemies.getChildren().filter(e => e.active && e.patrol)
     let worst = 0, off = 0, turns = 0, lastDir = list.map(e => e.patrol.dir)
     for (let i = 0; i < 1500; i++) {
       now += STEP; game.step(now, STEP)

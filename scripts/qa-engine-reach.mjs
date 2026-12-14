@@ -37,6 +37,7 @@ const result = await page.evaluate(async ([MAXL, MINL, routes]) => {
   let now = performance.now()
   const step = n => { for (let i = 0; i < n; i++) { now += STEP; game.step(now, STEP) } }
   const out = { levels: 0, jumps: 0, failures: [], enemyLevels: 0 }
+  const H = await import('/src/game/hazards.js')
 
   for (let lvl = MINL; lvl <= MAXL; lvl++) {
     let g = game.scene.getScene('Game')
@@ -51,7 +52,8 @@ const result = await page.evaluate(async ([MAXL, MINL, routes]) => {
     out.levels++
     // the scenery must not interfere with a pure reachability test
     g.enemies.getChildren().forEach(e => e.disableBody(true, true))
-    g.hazards.state = g.hazards.state // (hazards stay live: route edges are the ones that are safe at every start time)
+    // reachability only: the hazards keep running (and their pusher blocks stay solid) but cannot touch the player; their timing is the verifier's job, damage is qa:damage's
+    if (g.hazards.pbox) g.hazards.pbox = () => ({ l: -1e6, r: -1e6 + 1, t: -1e6, b: -1e6 + 1 })
     g.totalPresents = 99999
     g.invulnUntil = 1e12
 
@@ -65,10 +67,13 @@ const result = await page.evaluate(async ([MAXL, MINL, routes]) => {
       g.player.body.reset(pr.x, top - 33)
       g.hazards && (g.invulnUntil = 1e12)
       g.player.setVelocity(0, 0)
-      const before = g.collected
+      const sp = g.presents.getChildren().find(q => Math.abs(q.x - pr.x) < 2 && Math.abs(q.y - pr.y) < 2)
       step(6)
-      if (g.collected !== before + 1) out.failures.push('level ' + lvl + ' present at ' + pr.x + ' not collected when standing on its platform')
+      if (sp && sp.active) out.failures.push('level ' + lvl + ' present at ' + pr.x + ' not collected when standing on its platform')
     }
+    // route edges never use a moving platform (those are timed and covered by qa:v6-levels); take their bodies out so an edge replay cannot land on one by accident
+    ;(g.hazards.movers || []).forEach(m => { m.img.body.enable = false })
+    const PB = (g.level.pushers || []).map(q => H.pusherSolidBox(q))
     const nChain = g.level.chainCount || 0 // only classic chain levels (A-D) have a platform chain
     for (let i = 2; i <= nChain; i++) {
       const src = plats[i - 1], dst = plats[i]
@@ -93,6 +98,8 @@ const result = await page.evaluate(async ([MAXL, MINL, routes]) => {
         if (f > 5 && grounded && b.velocity.y === 0) {
           const cx = b.center.x
           if (Math.abs(b.bottom - dstTop) < 1.5 && cx >= dst.x - dst.width / 2 - 1 && cx <= dst.x + dst.width / 2 + 1) ok = true
+          // a pusher block standing on the destination platform is a valid landing too (the verifier treats it as its own solid)
+          if (!ok && cx >= dst.x - dst.width / 2 - 1 && cx <= dst.x + dst.width / 2 + 1 && PB.some(q => Math.abs(b.bottom - q.t) < 1.5 && cx + 14 > q.l && cx - 14 < q.r && Math.abs(q.b - dstTop) < 1.5)) ok = true
           break
         }
       }

@@ -100,7 +100,7 @@ for (const n of levels) {
     const done = await ev(() => window.__rr.scene.isActive('LevelComplete') || window.__rr.scene.isActive('Win'))
     check('L5 collecting every present completes the level', done)
   }
-  if (MECH && n === 8 || n === 9) { // pusher (L8 teach: open floor; L9: one on a chain platform)
+  if (MECH && (n === 8 || n === 9)) { // pusher (L8 teach: open floor; L9: one on a chain platform)
     const P = await ev(async () => {
       const H = await import('/src/game/hazards.js')
       const g = window.__rr.scene.getScene('Game')
@@ -155,7 +155,7 @@ for (const n of levels) {
     check('L17 (cave teach level) has no hazards at all', ((L.rotators || []).length + (L.pushers || []).length + (L.throwers || []).length) === 0 && info.cavebg.length === 1)
     await shot('F-caves-L17-no-hazards')
   }
-  if (MECH && n === 22 || n === 25) { // moving platform: the rider is carried
+  if (MECH && (n === 22 || n === 25)) { // moving platform: the rider is carried
     const m = await ev(() => {
       const g = window.__rr.scene.getScene('Game')
       const M = g.hazards.movers[0], c = M.cfg
