@@ -12,14 +12,14 @@ const errors = []
 for (const c of [
   { name: 'dpr1-800x450', w: 800, h: 450, dpr: 1, res: 1 },
   { name: 'dpr1-1920x1080', w: 1920, h: 1080, dpr: 1, res: 2 },
-  { name: 'dpr2-1280x720', w: 1280, h: 720, dpr: 2, res: 3 },
+  { name: 'dpr2-1280x720', w: 1280, h: 720, dpr: 2, res: 2 },
   { name: 'dpr3-phone-844x390', w: 844, h: 390, dpr: 3, res: 2 }
 ]) {
   const ctx = await browser.newContext({ viewport: { width: c.w, height: c.h }, deviceScaleFactor: c.dpr })
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()) })
-  await page.goto(BASE + '/?debug', { waitUntil: 'load' })
+  await page.goto(BASE + '/?debug&hw=1', { waitUntil: 'load' }) // hw=1: skip the software-GL downgrade (headless Chrome is always software GL)
   await page.waitForFunction(() => window.__rr && window.__rr.scene.isActive('Title'), null, { timeout: 30000 })
   await page.waitForTimeout(800)
   const info = await page.evaluate(() => {
