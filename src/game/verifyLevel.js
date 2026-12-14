@@ -198,14 +198,16 @@ export function verifyLevel(level, { verbose = false, label = String(level.id ||
       byDst.get(m.dst).push(m)
     }
     for (const [dst, list] of byDst) {
-      const pick = list.length <= 14 ? list : Array.from({ length: 14 }, (_, k) => list[Math.floor(k * list.length / 14)])
+      // clean moves (no platform-corner grazing, see reachSim 'amb') win ties; a grazing move is kept only when it is strictly safer or the only one
+      const thin = (a, n) => a.length <= n ? a : Array.from({ length: n }, (_, k) => a[Math.floor(k * a.length / n)])
+      const pick = [...thin(list.filter(m => !m.amb), 10), ...thin(list.filter(m => m.amb), 4)]
       let best = 0, bestH = 1, bestT = 1, bestMove = pick[0]
       for (const m of pick) {
         const fh = env.length && pathIn(m.path, env) ? hazardSafe(lv, m.path) : 1
         const ft = sense.length && pathIn(m.path, sense) ? throwSafe(lv, m.path, blockers) : 1
         const f = Math.min(fh, ft) * (m.frac ?? 1)
-        if (f > best || (f === best && (m.frac ?? 1) > (bestMove.frac ?? 1))) { best = f; bestH = fh; bestT = ft; bestMove = m }
-        if (best === 1) break
+        if (f > best || (f === best && ((bestMove.amb && !m.amb) || (!!bestMove.amb === !!m.amb && (m.frac ?? 1) > (bestMove.frac ?? 1))))) { best = f; bestH = fh; bestT = ft; bestMove = m }
+        if (best === 1 && !bestMove.amb) break
       }
       edges[s].set(dst, bestMove); moveOf[s].set(dst, bestMove)
       quality[s].set(dst, best)
@@ -225,7 +227,17 @@ export function verifyLevel(level, { verbose = false, label = String(level.id ||
 
   // ---- reachability ---------------------------------------------------------------------------------------------------------
   const reachAll = bfs(edges, start).seen
-  const treeRes = bfs(viable, start)
+  // the route tree prefers moves that do not graze a platform corner (see reachSim 'amb'); a grazing move is only used when nothing else reaches the platform
+  const treeRes = (() => {
+    const seen = new Set([start]), parent = new Map(), q = [start]
+    const run = () => { while (q.length) { const x = q.shift(); for (const y of viable[x].keys()) if (!seen.has(y) && !moveOf[x].get(y)?.amb) { seen.add(y); parent.set(y, x); q.push(y) } } }
+    run()
+    for (let again = true; again;) {
+      again = false
+      for (const x of [...seen]) for (const y of viable[x].keys()) if (!seen.has(y)) { seen.add(y); parent.set(y, x); q.push(y); run(); again = true }
+    }
+    return { seen, parent }
+  })()
   const reachViable = treeRes.seen
   for (let i = 0; i < boxes.length; i++) {
     if (boxes[i].ph) continue // stations are only reached through their moving platform

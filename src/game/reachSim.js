@@ -19,6 +19,7 @@ const ONEWAY_TOL = 3 // Arcade's overlap bias is 4: a body that comes back down 
  */
 export function simulate(boxes, { x0, bottom0, jump = true, dir = 1, hold = 9999, killY = 5000, trace = false, t0 = 0 }) {
   let x = x0, bottom = bottom0, vy = jump ? -JUMP_V : 0
+  let amb = false // the move slides along a wall while its head/feet graze a platform edge by only a few px: Arcade resolves those corners on Y first, so the engine may bump instead
   const path = trace ? [[x, bottom]] : null
   // moving platforms ('mp' boxes) are re-positioned every frame from the same pure function the game uses; phantom boxes ('ph') never collide
   let work = boxes
@@ -36,27 +37,33 @@ export function simulate(boxes, { x0, bottom0, jump = true, dir = 1, hold = 9999
       for (let i = 0; i < work.length; i++) {
         const bx = work[i]
         if (bx.oneWay || bx.ph) continue
-        if (x + HW > bx.l && x - HW < bx.r && bottom > bx.t && bottom - PLAYER_BODY_H < bx.b) x = dir > 0 ? bx.l - HW : bx.r + HW
+        if (x + HW > bx.l && x - HW < bx.r && bottom > bx.t && bottom - PLAYER_BODY_H < bx.b) {
+          const nb = bottom + vy * DT
+          if (Math.min(nb, bx.b) - Math.max(nb - PLAYER_BODY_H, bx.t) <= Math.abs(vy * DT) + 4 + 2) amb = true
+          x = dir > 0 ? bx.l - HW : bx.r + HW
+        }
       }
     }
     const prev = bottom
     bottom += vy * DT
+    if (bottom - PLAYER_BODY_H < 0) { bottom = PLAYER_BODY_H; if (vy < 0) vy = 0 } // the world ceiling (Arcade world bounds collide at y = 0): jumps from high platforms are cut short
     for (let i = 0; i < work.length; i++) {
       const bx = work[i]
       if (bx.ph) continue
       if (x + HW > bx.l && x - HW < bx.r && bottom > bx.t && bottom - PLAYER_BODY_H < bx.b) {
         if (bx.oneWay) {
-          if (vy > 0 && prev <= bx.t + ONEWAY_TOL) { if (trace) path.push([x, bx.t]); return { landed: i, x, bottom: bx.t, frames: f + 1, path } }
+          if (vy > 0 && prev <= bx.t + ONEWAY_TOL) { if (trace) path.push([x, bx.t]); return { landed: i, x, bottom: bx.t, frames: f + 1, path, amb } }
+          if (prev > bx.t + ONEWAY_TOL && prev <= bx.t + 4 + Math.abs(vy * DT) + 1) amb = true // Arcade's 4 px overlap bias may still land the player on the ledge (near the apex)
           continue // jumping up through it, or falling past it
         }
-        if (vy > 0 && prev <= bx.t + 0.001) { if (trace) path.push([x, bx.t]); return { landed: i, x, bottom: bx.t, frames: f + 1, path } }
+        if (vy > 0 && prev <= bx.t + 0.001) { if (trace) path.push([x, bx.t]); return { landed: i, x, bottom: bx.t, frames: f + 1, path, amb } }
         if (vy < 0) { bottom = bx.b + PLAYER_BODY_H; vy = 0 }
       }
     }
     if (trace) path.push([x, bottom])
-    if (bottom > killY) return { landed: -1, x, bottom, frames: f + 1, path }
+    if (bottom > killY) return { landed: -1, x, bottom, frames: f + 1, path, amb }
   }
-  return { landed: -1, x, bottom, frames: 700, path }
+  return { landed: -1, x, bottom, frames: 700, path, amb }
 }
 
 // sampling grid for takeoffs
@@ -87,7 +94,7 @@ export function* moves(boxes, src, { killY = 5000, step = 6, trace = false, near
           if (!jump && hold === 0) continue
           if (!hasDyn) {
             const r = simulate(near, { x0: startX, bottom0: s.t, jump, dir, hold, killY, trace, t0: tStart ? tStart[0] : 0 })
-            if (r.landed >= 0 && r.landed !== local) yield { src, dst: map[r.landed], x0: startX, dir, jump, hold, frames: r.frames, path: r.path, endX: r.x, frac: 1 }
+            if (r.landed >= 0 && r.landed !== local) yield { src, dst: map[r.landed], x0: startX, dir, jump, hold, frames: r.frames, path: r.path, endX: r.x, frac: 1, amb: r.amb }
           } else {
             const counts = new Map(), first = new Map()
             for (const t0 of (tStart || T_SAMPLES)) {
@@ -95,7 +102,7 @@ export function* moves(boxes, src, { killY = 5000, step = 6, trace = false, near
               if (r.landed >= 0 && r.landed !== local) { counts.set(r.landed, (counts.get(r.landed) || 0) + 1); if (!first.has(r.landed)) first.set(r.landed, { r, t0 }) }
             }
             const K = tStart ? 1 : T_SAMPLES.length
-            for (const [li, n] of counts) { const { r, t0 } = first.get(li); yield { src, dst: map[li], x0: startX, dir, jump, hold, frames: r.frames, path: r.path, endX: r.x, frac: n / K, t0 } }
+            for (const [li, n] of counts) { const { r, t0 } = first.get(li); yield { src, dst: map[li], x0: startX, dir, jump, hold, frames: r.frames, path: r.path, endX: r.x, frac: n / K, t0, amb: r.amb } }
           }
         }
       }
