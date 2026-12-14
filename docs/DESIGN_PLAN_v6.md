@@ -1,6 +1,6 @@
 # Reindeer Rescue — Design Plan v6 (hazards, vertical levels, ice caves)
 
-Status: **prototype built and QA'd, not rolled into the 25 campaign levels.** Branch `dash/v5-fixes`. The six prototype levels are reachable only in a debug session:
+Status: **rolled out into all 25 campaign levels (bands A–H) and QA'd; damage rules unified (§2.7).** Branch `dash/v5-fixes`. The six prototype levels are reachable only in a debug session (campaign level N: /?debug&lvl=N):
 `/?debug&test=1` … `/?debug&test=6` (add `&res=2` etc. as usual). They never touch the save file.
 
 | # | Prototype level | Size (gp) | What it shows |
@@ -20,7 +20,7 @@ Units: gp = game pixel in the 960×540 logical space (the camera zoom renders it
 ## 1. Principles
 
 1. **Hazards are pure functions of time** (`rotatorAngle(r,t)`, `pusherState(p,t)`, `aimThrow`…). The game and the verifier import the same file, so what is proven reachable is what is played. The hazard clock is `scene.gameTime/1000` (stops when paused).
-2. **Everything is telegraphed** (shake, lamp, wind-up pose, "!" bubble, sound) and **nothing kills outright**. Damage is 1 heart (+1.5 s invulnerability) from snowballs and snowmen; rotators and pushers only move you, and the pits are the danger.
+2. **Everything is telegraphed** (shake, lamp, wind-up pose, "!" bubble, sound) and **nothing kills outright**. Every damage source costs exactly **1 heart** through one function (+1.5 s shared invulnerability, §2.7): rotators, snowballs, snowmen, pits and (planned) icicles. Pushers only shove you; the pit they push you into is what costs the heart.
 3. **Every route has slack**: a hazard-timed jump must be makeable from ≥ 20 % of all start times (verifier).
 4. **Taught before tested** (§4). The first time a hazard appears it is on a wide, pit-free floor with a free present next to it.
 5. **Art is optional**: every runtime texture has a generated placeholder; designer art v3 replaces it when the files load (§8).
@@ -31,8 +31,8 @@ Units: gp = game pixel in the 960×540 logical space (the camera zoom renders it
 - Hub (40×40 art) on a floor mount + 16 gp posts, arm of **3–5 segments × 32 gp = 96–160 gp**, tip piece 40×40 at the end.
 - Speed **60–140 °/s**, direction ±1 (alternate between neighbouring rotators), `angle0` phase offset per rotator.
 - Hit test (manual, no physics bodies): distance from the arm centre line (hub → tip) to the player's body box **< 8 gp** (art half-thickness 10) or distance from the tip point to the box **< 14 gp**. The hub itself is safe.
-- Knock: velocity = tangent of the swing at the contact point × clamp(|ω|·r, **240…420** px/s) + **140** px/s outward + **120** px/s up; controls locked **260 ms**; **600 ms** cooldown per rotator. No heart lost.
-- Shake 90 ms / 0.004, dust puff, "bump" sfx on contact.
+- Knock: velocity = tangent of the swing at the contact point × clamp(|ω|·r, **240…420** px/s) + **140** px/s outward + **120** px/s up; controls locked **260 ms**; **600 ms** cooldown per rotator (it only throttles the knock + sound, it never gates the heart). **Arm or tip: 1 heart** through the shared damage function (§2.7): hit flash, shake, **1.5 s** shared invulnerability, so one sweep cannot take several hearts. While invulnerable the arm still knocks you but costs nothing. The hub is safe.
+- Hit: 'hit' sfx, shake 180 ms / 0.007, flash; a contact during invulnerability only gets the 90 ms / 0.004 shake, dust puff and "bump" sfx.
 
 ### 2.2 Pusher
 - 48×48 base on a platform, shaft of 16 gp segments (stroke **64–128 gp**, multiples of 16), head plate **24×48**.
@@ -46,9 +46,24 @@ Units: gp = game pixel in the 960×540 logical space (the camera zoom renders it
 - Cooldown **3.6 s → 2.0 s** with difficulty (`throwCooldown(d)`), pool of **6** balls, lifetime 4 s, splat on platforms/ground (ground splat) or the player (hit splat).
 - Hit: **1 heart**, knockback (240, −220) for 260 ms away from the ball, 1.5 s invulnerability (existing). Snowman can be stomped like any enemy.
 
+### 2.7 Damage table (one function: GameScene.damage)
+
+All heart loss goes through **GameScene.damage(source, opts)** (src/game/scenes/GameScene.js; hazards call it, nothing else touches lives): 1 heart, hit sfx, flash + shake, knockback (when the source has one), one **shared 1.5 s invulnerability** (blink), 0 hearts → Game Over. Non-pit sources are ignored while invulnerable (a physical knock still applies). **Stomping an enemy from above never reaches it.**
+
+| Source | Heart? | Knockback | Notes / how it is verified |
+|---|---|---|---|
+| Rotator arm / tip | **1** | 240–420 px/s tangent + 140 out + 120 up, 260 ms | per-rotator 600 ms cooldown only throttles knock/sound. Verifier: rotator contact = unsafe timing, ≥ 20 % safe per move, blind run ≤ 2 expected hits. QA: qa:damage, qa:v6, qa:v6-levels |
+| Snowball | **1** | (±240, −220), 260 ms | verifier: throw-safe ≥ 20 % per move, blind run ≤ 2 hits; QA: qa:damage, qa:v6 |
+| Snowman touch (patrol or thrower), not stomped | **1** | (±240, −240), 260 ms | stomping is safe and removes the snowman; QA: qa:damage (touch, second touch blocked, stomp = 0) |
+| Pusher head | **no damage (push only; pit = 1 heart)** | the shove itself | the head costs 0 hearts and grants no invulnerability. Verifier is conservative: head contact counts as unsafe timing (a shove may end in a pit). QA: qa:damage, qa:v6 |
+| Pit / kill plane | **1, always** | respawn at last checkpoint/start with fresh 1.5 s invulnerability | no free falls: charged even while invulnerable. A hit whose knockback ends in a pit before landing is **one incident** (no double charge). Verifier: jumps simulated against killY, no required move needs a pit. QA: qa:damage |
+| Icicle | **1** (planned) | (±120, −220) | **runtime not built** (art only in the atlas); damage('icicle') exists and is tested, the trigger/fall logic (Q5) is not implemented |
+
+Edge cases covered by qa:damage: a second hit inside the i-frames costs 0; respawn is invulnerable; a fall after landing costs a further heart; 1 heart + hit → Game Over.
+
 ### 2.4 Checkpoints and kill planes
 - Lantern checkpoints (24×48): touching one lights it (flame anim 4 frames @ 8 fps, additive glow, "Checkpoint" popup) and sets the respawn at (x, y−40).
-- `killY` = worldHeight + 40 (levels with pits). Falling past it costs a heart and respawns at the last checkpoint (or the start) with the camera re-centred; enemies that fall are removed; world bounds extend 400 gp below.
+- `killY` = worldHeight + 40 (levels with pits). Falling past it costs exactly 1 heart (even while invulnerable) and respawns at the last checkpoint (or the start) with the camera re-centred; enemies that fall are removed; world bounds extend 400 gp below.
 
 ### 2.5 Harder presents (all verified reachable)
 Tiers: **P0** on the path · **P1** off-path (one extra jump) · **P2** high ledge (rise ≤ 80 per step, reached by an extra ledge chain) · **P3** behind a hazard (needs a hazard-timed jump or window) · **P4** floating mid-air (reached by a traced jump path, never in a pit).
@@ -68,7 +83,7 @@ Tiers: **P0** on the path · **P1** off-path (one extra jump) · **P2** high led
 - Parallax: tall levels fix the far layer, mid/near stand on the surface line. Respawn `centerOn`s the new position (no swoop across the map).
 - HUD camera unchanged (RES-independent).
 
-## 4. Difficulty ramp across the 25 levels (proposal; not implemented)
+## 4. Difficulty ramp across the 25 levels (**implemented**; the table is the plan, the deviations list below says what shipped)
 
 `t = (level−1)/24` stays the generator's difficulty axis. Hazard parameters are drawn from t so the ramp is continuous inside a band: rotator speed `60 + 80t` °/s, pusher stroke `64 + 64t` (rounded to 16), cycle `3.0 − 0.6t`, throw speed `220 + 80t`, throw cooldown `3.6 − 1.6t`, wind-up `0.7 − 0.2t`.
 
@@ -84,7 +99,7 @@ Tiers: **P0** on the path · **P1** off-path (one extra jump) · **P2** high led
 | H Finale | 23–25 | tallest map, tightest timing | 3–4 @ 125–140 (4–5 segs) | 2–3 @ 112–128, cycle 2.4–2.5 | 3 @ 290–300, cd 2.2–2.0, wind-up 0.5–0.55 | 3360–3840 × 1620–2160 | 60 % | 3 | 3 P3 + 2 P4 |
 
 **Teach before test** (each hazard has a teaching level first, then a test, then a mix):
-1. *Rotators* L5: one rotator over a flat pit-free floor; the knock cannot hurt, a free present sits beside it. L6 puts it near a ledge; only L7 puts one over a pit.
+1. *Rotators* L5: one rotator over a flat pit-free floor; a hit costs 1 heart (+1.5 s invulnerability) so a mistake is cheap and one sweep cannot take several hearts, a free present sits beside it. L6 puts it near a ledge; only L7 puts one over a pit.
 2. *Pushers* L8: one pusher on a wide floor with its lamp/shake visible and a present behind it that you can reach after being pushed. L9 puts one near a ledge; L10 beside a pit.
 3. *Throwers* L11: one snowman on an open floor with room to dodge and a stompable approach, slow ball, long cooldown. L12 adds height differences; L13 mixes with patrols.
 4. *Vertical + checkpoints* L14: two screens tall with no hazards on the first climb and a lantern halfway.
@@ -92,6 +107,8 @@ Tiers: **P0** on the path · **P1** off-path (one extra jump) · **P2** high led
 Each band's last level is a **mix** of the band's hazards plus one of the earlier bands'; no band introduces two hazards.
 
 Generation: levels stay seeded. Bands A–D reuse the existing generator and **add** hazards in post-processing (slots chosen on platforms wide enough for the footprint, never on the start/exit platform); bands E–H use the `ledgeRoute` builder (seeded zig-zag, rise/drop ≤ 80, gap ≤ 70 % reach) and the shaft/cave templates from T5/T6. Every generated level must pass the verifier or is re-seeded.
+
+**What shipped vs. the table (honest deviations):** world widths follow the generator chain (bands B–D are 2000–3500 wide, not 1650–2500); cave levels are ~65–75 % underground (not 40–60 %); thrower cooldowns are 2.8–3.5 s (the verifier needs the room), not down to 2.0; L24 has 2 throwers; some tall levels placed fewer hazards than planned (L14 has no pusher, L16 has 2 throwers); levels 9, 10, 12, 13, 16, 20, 24 use a non-default seed (`levelSeeds.js`). Rotator ramp note: because rotators cost a heart, the verifier needs ≥ 20 % safe timing past every rotator and a blind run (ignoring every telegraph) must expect ≤ 2 hits (3 hearts); all 25 levels pass this. Not implemented: icicle runtime, mouth-fade backdrops, vertical rails.
 
 ## 5. Reachability and verification
 
@@ -102,7 +119,8 @@ Generation: levels stay seeded. Bands A–D reuse the existing generator and **a
 - **Soft-lock check**: start, checkpoints and every present platform must be mutually reachable (so a one-way drop cannot strand the player); floating presents are checked through traced jump paths.
 - **Structure rules**: nothing in pits, solids ≥ 2 tiles thick, ledge rise ≤ 80.
 - Results now: all 6 test levels PASS in ~9 s; the 25 campaign levels are unchanged (`verify:levels`, `qa:reach`: 238 jumps, 0 failures).
-- Gaps (honest): thrower balls are verified as "dodgeable timing" only through the shared pure functions, not as a path constraint (they cost 1 heart, never block); the verifier does not model moving platforms or one-way ledges yet (rollout step 3).
+- Campaign (`verify:levels`, all 25): the same simulator also models one-way ledges and moving platforms (time-sampled phase), makes thrower timing a real constraint (≥ 20 % safe start times past each thrower), and runs a blind-run check (expected hits on the route to every present ≤ 2 so 3 hearts survive; rotator contacts and snowballs are the heart sources). Pusher head contact is still treated as unsafe timing because a shove can end in a pit (the pit is the heart); `--fix` re-seeds failing levels.
+- Gaps (honest): timing is checked per walk zone, not as a full continuous-time survival search; icicles have no runtime so none are verified.
 
 ## 6. Performance
 
@@ -123,9 +141,9 @@ Biggest items in T6 @ RES 3: night mid parallax 8.2, baked cave backdrop 7.9, ni
 
 ## 7. Answers for the designer
 
-1. **Whole arm or tip?** The **whole arm and the tip knock the player back**; the **hub is safe**. Hit width: centre line < 8 gp, tip < 14 gp. No heart is lost from a rotator by itself.
+1. **Whole arm or tip?** The **whole arm and the tip knock the player back and cost 1 heart** (1.5 s shared invulnerability, so a sweep takes at most one); the **hub is safe**. Hit width: centre line < 8 gp, tip < 14 gp.
 2. **Rotator speed, direction, segments.** Speed **60–140 °/s by difficulty (`60 + 80t`)**; direction **alternates** between neighbouring rotators with a phase offset (`angle0`); segments **3** for floor-mounted in early bands, **4** mid, **5** only for hubs at least 96 gp above any walkable surface (hanging/high). Pivot sits **64 gp above the platform** on the mount + posts (your default).
-3. **Pushers push-only or damaging?** **Push-only.** They never deal damage; the danger is the ledge or pit. Head pushes while extending/holding only, never while retracting.
+3. **Pushers push-only or damaging?** **Push-only.** They never deal damage (0 hearts for the hit itself; a pit fall after a shove costs 1 heart like any pit); the danger is the ledge or pit. Head pushes while extending/holding only, never while retracting.
 4. **Snowball.** Speed **220–300 gp/s** (rises with difficulty), **gravity 240 gp/s²** (not 500: at 500 the range v²/g would be only 97–180 gp, shorter than the sense range and the platforms; at 240 the flat range is 200–375 gp and the arc is readable), **damage 1 heart** (+1.5 s invulnerability, knockback 240/−220), **cooldown 3.6 → 2.0 s**, **range**: starts a wind-up when the player is within 420×220 gp *and* a ballistic solution exists (effective reach 200–375 gp); stompable always. Art does not depend on the gravity value.
 5. **Icicles.** Not in the prototype (decor only). Production decision: trigger when the player is within **24 gp horizontally** below the tip and within 320 gp vertically; **tremble 0.5 s** (±1 gp), then fall with **gravity 900 gp/s²** (terminal 600), **shatter** on contact with a platform; hit = 1 heart + the snowball knockback; **respawns after 3 s**. Never placed over the only landing spot of a mandatory jump (verifier rule).
 6. **One-way cave ledges and moving platforms.** **Yes for production**: cave ledges and moving platforms are one-way (collide only from above); cave floor, slabs and pusher blocks are solid. The prototype ledges are **solid** (22 gp tall) because the verifier/engine do not support one-way yet; the ledge chains are laid out so the head bump never blocks (rise ≤ 80). One-way is rollout step 3 (Arcade `checkCollision` down/left/right off + a `reachSim` flag).
@@ -155,6 +173,8 @@ Biggest items in T6 @ RES 3: night mid parallax 8.2, baked cave backdrop 7.9, ni
 Reconciled numbers: pusher cycle 2.4–3.0 s (you: 2.4–2.7), pusher timings 0.4/0.25/0.8/0.6 (you: 0.35 wind-up variant ok at art level, the engine uses 0.4 so the tell reads), thrower wind-up 0.5–0.7 s vs your 0.43 s animation (the tell frame holds for the rest), snowball hand offset (+22.5, −23.3), icicle cell 24×56 origin (0.5, 0.143), checkpoint 24×48 origin (0.5, 1).
 
 ## 9. Rollout steps once approved
+
+*(Status: steps 1–7 are done on this branch except the icicle runtime; nothing was merged to main.)*
 
 1. Merge the prototype branch (no gameplay change to levels 1–25; test route stays debug-only).
 2. Hazard placement module: post-process generator output for bands B–D (slots, footprints, teach levels) + verifier gate in `verify-levels.mjs` (reuse `reachSim`, hazard timing). Re-seed on failure.

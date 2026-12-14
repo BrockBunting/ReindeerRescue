@@ -63,3 +63,20 @@ SFX files to ship, and a missing audio device or file can never break the game.
 1. Put `bg_xyz.jpg` in `public/assets/`.
 2. Add it to `BACKGROUND_FILES` (and optionally `BACKGROUND_SKY` for its fallback colours) in `src/game/assets.js`.
 3. Add its key to `bgThemes` in `src/game/LevelGenerator.js`.
+
+
+## Designer art v3 / v3.1 (hazards, ice caves, one-way ledges, moving platforms)
+
+Files live in `public/assets/v3/` and are loaded **per level group** by `src/game/v3art.js`; classic levels (1-4) load nothing from there.
+
+| Group | Loaded when | Files |
+|---|---|---|
+| haz | level has a rotator, pusher, thrower, checkpoint or snowball | `hazards_atlas.json` (multi-atlas: rotator hub/arm/tip, pusher base/head/plate, snowman throw frames, snowball, splats, alert bubble, icicles, push puff, snow trail, checkpoint) + `rotator_arm_seg`, `rotator_post_seg`, `pusher_shaft_seg`, `fx_glow_warm` |
+| cave | underground levels (17-25) | `cave_*.png` tiles (edges, outer/inner corners, fill, ledges), `bg_cave_*` and, for the aurora levels, `bg_cavea_*` |
+| snow / cave one-way | levels with one-way ledges | `oneway_snow_*`, `oneway_cave_*` |
+| mplat | levels 22 and 25 | `mplatform_96.png` (rails `mrail_end_*` not used yet) |
+
+Every runtime texture falls back to a generated placeholder when a file is missing or fails to decode (`qa:missing-assets` blocks every v3 request). Texture memory per level stays under the 50 MB budget at RES 3.
+
+**Not used yet:** icicle runtime (art in the atlas only), `mouth_fade` cave-entrance backdrops, vertical moving-platform rails.
+**Notes for the designer:** `oneway_cave_mid` and `oneway_snow_mid` are saved as RGB (no alpha channel), so any soft edge is opaque; re-export with alpha if a feathered top edge is wanted.

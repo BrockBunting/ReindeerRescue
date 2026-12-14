@@ -56,7 +56,13 @@ src/game/res.js              render-resolution scale RES (1-3) chosen from devic
 src/game/fx.js, parallax.js, settings.js, input.js   game feel (squash/dust/shake), 3-layer parallax, reduced motion, gamepad reader
 src/game/createGame.js       Phaser config: logical 960x540 rendered at RES x (sharp on hi-DPI), Scale.FIT + CENTER_BOTH, Arcade physics, scene list
 src/game/physics.js          gravity / jump / run constants + reach maths (shared by game, generator, verification)
-src/game/LevelGenerator.js   deterministic seeded level generator (level N is always the same level)
+src/game/LevelGenerator.js   deterministic seeded level generator for the classic chain (generateClassic)
+src/game/levels.js           generateLevel(n): the 25-level campaign entry point (seeds from levelSeeds.js, re-seeds on verifier failure)
+src/game/CampaignLevels.js, levelPlan.js, levelKit.js   bands A-H: per-level hazard plan, builders (classic / vertical / cave), shared layout helpers
+src/game/hazards.js, hazardSystem.js   hazard rules as pure functions of time (rotators, pushers, throwers, moving platforms) + the Phaser side
+src/game/reachSim.js, verifyLevel.js   frame-accurate jump simulator + the level verifier (shared by the scripts and the game)
+src/game/v3art.js            designer art v3 (hazard atlas, cave tiles, one-way ledges...) loaded per level group, with generated fallbacks
+src/game/scenes/GameScene.js damage(source, opts) is THE ONLY place a heart is lost (see docs/DESIGN_PLAN_v6.md section 2.7)
 src/game/assets.js           THE asset manifest: keys, paths, fallbacks, texture normalisation (see ASSETS.md)
 src/game/audio.js            AudioManager: persistent mute, single music loop, synthesised SFX
 src/game/storage.js          safe localStorage save data
@@ -74,7 +80,11 @@ Gravity 800 px/s^2, jump speed 460 px/s, run speed 200 px/s, coyote time 120 ms,
 * airtime on level ground 1.15 s => horizontal reach 230 px
 * generator limits: climb <= 85 px (64% of max height), edge gap <= 60-80% of the reach for that climb (never more than 175 px),
   platform widths 80-180 px are taken into account when placing the next platform
-* `npm run verify:levels` regenerates all 25 levels and simulates every jump frame by frame (needs >= 20 px of spare gap and >= 15 px of spare height)
+* `npm run verify:levels` builds all 25 campaign levels (bands A-H) and simulates every jump frame by frame (needs >= 20 px of spare gap and >= 15 px of spare height),
+  with one-way ledges, moving platforms, hazard timing (>= 20 % safe start times past each rotator / pusher / thrower), a soft-lock check and a blind-run check
+  (survivable with 3 hearts). `--fix` re-seeds failing levels (writes levelSeeds.js).
+* Damage: rotators, snowballs, snowmen (not stomped) and pits each cost exactly 1 heart with a shared 1.5 s invulnerability; pushers only push (pit = 1 heart). Table: DESIGN_PLAN_v6.md section 2.7.
+* Debug: `/?debug&lvl=N` starts campaign level N (never saved); `/?debug&test=N` opens a prototype level.
 
 ## Testing
 
@@ -82,7 +92,9 @@ Gravity 800 px/s^2, jump speed 460 px/s, run speed 200 px/s, coyote time 120 ms,
 npm run verify:levels     # pure node: all 25 levels reachable, presents/enemies placed correctly
 npm run dev &             # (or build + preview) then, with Chrome installed (CHROME=/path if not /usr/bin/google-chrome):
 npm run qa                # headless Chromium: flow, input, pause, save, soak test, resize, touch, console must be clean + screenshots
-npm run qa:reach          # replays all ~1,250 platform jumps + every present inside the real Phaser engine
+npm run qa:reach          # replays every platform jump + every present's route of all 25 levels inside the real Phaser engine
+npm run qa:v6-levels      # all 25 levels in the engine: hazards present, art loaded, one screenshot per band (QA_RES=3 also checks the 50 MB texture budget)
+npm run qa:damage         # every damage source triggers exactly 1 heart in the engine, i-frames block a second hit, pusher = 0, pit always 1, Game Over
 npm run qa:missing-assets # every asset 404s: game must still run
 npm run qa:hidpi          # backing-store size / 16:9 at 1x, 2x, 3x device pixel ratios and a phone viewport
 npm run qa:a11y           # keyboard + (injected fake) gamepad menu navigation, reduced-motion toggle, F3 overlay
