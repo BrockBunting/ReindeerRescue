@@ -39,17 +39,21 @@ body {
 #rotate-hint {
   display: none;
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 10px 14px;
+  inset: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
   text-align: center;
-  font-size: 0.9rem;
-  background: rgba(0, 8, 20, 0.85);
+  font-size: 1.2rem;
+  background: #0a1628;
   color: #ffd54f;
-  z-index: 5;
-  pointer-events: none;
+  z-index: 50;
 }
+#rotate-hint .rotate-icon { font-size: 4rem; line-height: 1; animation: rotate-nudge 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { #rotate-hint .rotate-icon { animation: none; } }
+@keyframes rotate-nudge { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-90deg); } }
 @media (orientation: portrait) and (max-width: 700px) {
-  #rotate-hint { display: block; }
+  #rotate-hint { display: flex; }
 }
