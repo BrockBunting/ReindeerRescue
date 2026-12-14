@@ -7,6 +7,8 @@
     "dev": "vite",
     "start": "vite",
     "build": "vite build",
+    "build:qa": "VITE_QA=1 vite build --outDir dist-qa",
+    "preview:qa": "vite preview --outDir dist-qa --port 4300",
     "preview": "vite preview",
     "verify:levels": "node scripts/verify-levels.mjs",
     "verify:test-levels": "node scripts/verify-test-levels.mjs",

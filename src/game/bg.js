@@ -65,7 +65,7 @@ export function buildBg4(scene, theme, worldW, worldH, vertical) {
     const rows = vertical ? Math.ceil((worldH * fy + H) / H) + 1 : 1
     const ox = zoomOffsetX() * (1 - fx), oy = zoomOffsetY() * (1 - fy)
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      out.push(scene.add.image(i * W + ox, j * H + oy, key).setOrigin(0, 0).setScale(1 / k).setScrollFactor(fx, fy).setDepth(L.depth))
+      out.push(scene.add.image(i * W + ox, j * H + oy, key).setOrigin(0, 0).setScale(1 / k).setScrollFactor(fx, fy).setDepth(L.depth).setData('fx', fx).setData('fy', fy))
     }
   }
   return out

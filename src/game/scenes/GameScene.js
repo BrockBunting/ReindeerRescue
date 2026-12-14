@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import { generateLevel } from '../levels.js'
 import { MAX_LEVEL, clampLevel } from '../config.js'
-import { getTestLevel } from '../TestLevels.js'
+import { DEBUG } from '../debug.js'
 import HazardSystem from '../hazardSystem.js'
 import { queueV3, applyV3Art, groupsFor, slabChunks, slabBake, ledgeTexture, hasGroup } from '../v3art.js'
 import {
@@ -13,7 +13,7 @@ import {
 import { unlockLevel, updateSave, loadSave } from '../storage.js'
 import { W, H, FONT, snow, setupCamera } from '../ui.js'
 import { RES } from '../res.js'
-import { buildParallax } from '../parallax.js'
+import { buildParallax, setParallaxReduced } from '../parallax.js'
 import { TEXM, groundChunks, platformTexture } from '../art.js'
 import { THEME4, queueBg4, bakeBg4, buildBg4, layerKey } from '../bg.js'
 import Feel from '../fx.js'
@@ -33,7 +33,7 @@ export default class GameScene extends Phaser.Scene {
     this.levelNum = clampLevel((data && data.level) || 1)
     this.startScore = (data && data.score) || 0
     // dev-only prototype levels (/?debug&test=N): never part of the 25-level campaign, never saved
-    const test = data && data.test ? getTestLevel(data.test) : null
+    const test = DEBUG && data && data.test && this.game.testLevels ? this.game.testLevels.getTestLevel(data.test) : null
     this.testId = test ? test.id : 0
     this.level = test || generateLevel(this.levelNum)
     if (this.level.killY === undefined) this.level.killY = this.level.worldHeight + 40 // kill plane: below it you fall out of the level
@@ -126,6 +126,11 @@ export default class GameScene extends Phaser.Scene {
     this.game.events.on(Phaser.Core.Events.BLUR, this.onBlur)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.teardown, this)
     this.events.on(Phaser.Scenes.Events.RESUME, this.onResume, this)
+
+    this.applyMotion()
+    this.motionQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
+    this.onMotionChange = () => this.applyMotion()
+    if (this.motionQuery && this.motionQuery.addEventListener) this.motionQuery.addEventListener('change', this.onMotionChange)
 
     this.audio.startMusic()
     this.showBanner(this.testId ? 'Test ' + this.testId : 'Level ' + this.levelNum)
@@ -502,7 +507,17 @@ export default class GameScene extends Phaser.Scene {
     this.scene.pause()
   }
 
+  // reduced motion applies live (OS change, or the toggle in Pause): parallax stops scrolling, snow stops and hides, hazard/fx flags follow
+  applyMotion() {
+    this.reduced = isReducedMotion()
+    setParallaxReduced(this.parallax, this.reduced)
+    for (const f of this.flakes || []) { if (this.reduced) { f.stop(); f.killAll(); f.setVisible(false) } else { f.setVisible(true); f.start() } }
+    if (this.hazards) this.hazards.reduced = this.reduced
+    if (this.feel) this.feel.reduced = this.reduced
+  }
+
   onResume() {
+    this.applyMotion()
     // drop any key state that changed while we were paused so nothing "sticks"
     this.input.keyboard.resetKeys()
     this.touch.left = this.touch.right = this.touch.jump = false
@@ -587,6 +602,7 @@ export default class GameScene extends Phaser.Scene {
   teardown() {
     this.game.events.off(Phaser.Core.Events.BLUR, this.onBlur)
     this.events.off(Phaser.Scenes.Events.RESUME, this.onResume, this)
+    if (this.motionQuery && this.motionQuery.removeEventListener) this.motionQuery.removeEventListener('change', this.onMotionChange)
     this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, this.onAdded)
     this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.afterPhysics, this)
     if (this.hazards) this.hazards.destroy()

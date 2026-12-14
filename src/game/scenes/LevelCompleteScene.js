@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { W, H, text, heading, panel, createMenu, setupCamera } from '../ui.js'
-import { TEST_LEVEL_COUNT } from '../TestLevels.js'
+import { DEBUG } from '../debug.js'
 import { RES } from '../res.js'
 import { queueUiFiles, bakeSrc } from '../art.js'
 
@@ -37,7 +37,7 @@ export default class LevelCompleteScene extends Phaser.Scene {
     ]
     rows.forEach((r, i) => text(this, W / 2, (ban ? 190 : 168) + i * (ban ? 26 : 28), r, i === rows.length - 1 ? 24 : 19, i === rows.length - 1 ? '#ffd54f' : '#e6f0ff'))
     createMenu(this, [
-      { label: s.test ? 'Next test level' : 'Next level', onSelect: () => this.go('Game', s.test ? { test: s.test % TEST_LEVEL_COUNT + 1, score: 0 } : { level: s.level + 1, score: s.score }) },
+      { label: DEBUG && s.test ? 'Next test level' : 'Next level', onSelect: () => this.go('Game', DEBUG && s.test ? { test: s.test % this.game.testLevels.TEST_LEVEL_COUNT + 1, score: 0 } : { level: s.level + 1, score: s.score }) },
       { label: 'Replay level', onSelect: () => this.go('Game', { level: s.level, score: s.startScore, test: s.test }) },
       { label: 'Quit to title', onSelect: () => this.go('Title') }
     ], { y: 350, h: 42, gap: 10, audio })

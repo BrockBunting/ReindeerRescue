@@ -70,6 +70,19 @@ function nearTexture(scene, key) {
   return name
 }
 
+/** Reduced motion: the layers stop scrolling horizontally (scroll factor 0, shifted by the zoom offset so the picture stays put). Live: safe to call any time. */
+export function setParallaxReduced(images, reduced) {
+  for (const img of images || []) {
+    const fx = img.getData('fx'), ox = img.getData('ox'), fy = img.getData('fy')
+    if (fx === undefined) continue
+    const now = img.getData('still') === true
+    if (reduced === now) continue
+    img.setScrollFactor(reduced ? 0 : fx, fy)
+    img.x += reduced ? zoomOffsetX() * fx : -zoomOffsetX() * fx
+    img.setData('still', reduced)
+  }
+}
+
 /** Builds the layers. Returns { layers } (the images live in the scene, destroyed with it). */
 export function buildParallax(scene, key, srcKey, worldWidth, tall = null) {
   const out = []
@@ -94,6 +107,7 @@ export function buildParallax(scene, key, srcKey, worldWidth, tall = null) {
     for (let i = 0; i < count; i++) {
       const img = scene.add.image(i * logicalW + logicalW / 2 + ox, baseY + oy, t)
         .setScrollFactor(L.fx, fy).setDepth(L.depth).setFlipX(i % 2 === 1)
+      img.setData('fx', L.fx).setData('ox', ox).setData('fy', fy)
       img.setScale(L.id === 'far' ? farScale : logicalW / frame.width)
       if (L.id === 'near') img.setAlpha(0.85)
       out.push(img)
