@@ -5,9 +5,12 @@ import { ensureBackground } from '../assets.js'
 import { loadSave } from '../storage.js'
 import { MAX_LEVEL } from '../config.js'
 import { isReducedMotion, toggleReducedMotion } from '../settings.js'
+import { queueUiFiles, bakeSrc } from '../art.js'
 
 export default class TitleScene extends Phaser.Scene {
   constructor() { super('Title') }
+
+  preload() { queueUiFiles(this, { m_title_bg: 'title_bg.jpg', m_logo: 'logo_small.png' }) }
 
   create() {
     setupCamera(this)
@@ -16,17 +19,25 @@ export default class TitleScene extends Phaser.Scene {
     this.highest = save.highestLevel
     this.selectedLevel = this.highest
 
-    const key = ensureBackground(this, 'bg_night', this.game.failedAssets)
+    const key = this.textures.exists('m_title_bg') && this.textures.get('m_title_bg').getSourceImage().width > 1 ? 'm_title_bg' : ensureBackground(this, 'bg_night', this.game.failedAssets)
     const bg = coverImage(this, key)
     bg.setScale(bg.scale * 1.08)
     if (!isReducedMotion()) this.tweens.add({ targets: bg, x: W / 2 + 22, duration: 14000, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
     this.add.rectangle(W / 2, H / 2, W, H, 0x000814, 0.35)
     snow(this)
 
-    this.add.image(W / 2 - 330, 120, 'spr_idle').setScale(1.9 / RES)
-    this.add.image(W / 2 + 330, 120, 'spr_present').setScale(1.8 / RES)
-    heading(this, W / 2, 72, 'Reindeer Rescue', 62)
-    text(this, W / 2, 138, "Collect the presents that fell from Santa's sleigh!", 20, '#e6f0ff')
+    if (key !== 'm_title_bg') { // the designer's title backdrop already has the reindeer, presents and snowman
+      this.add.image(W / 2 - 330, 120, 'spr_idle').setScale(1.9 / RES)
+      this.add.image(W / 2 + 330, 120, 'spr_present').setScale(1.8 / RES)
+    }
+    const logo = bakeSrc(this, 'm_logo', 'spr_logo', 252, 152)
+    if (logo) {
+      this.add.image(W / 2, 92, logo).setScale(1 / RES)
+      this.events.once('shutdown', () => { if (this.textures.exists('spr_logo')) this.textures.remove('spr_logo') })
+    } else {
+      heading(this, W / 2, 72, 'Reindeer Rescue', 62)
+      text(this, W / 2, 138, "Collect the presents that fell from Santa's sleigh!", 20, '#e6f0ff')
+    }
 
     const hasProgress = this.highest > 1
     createMenu(this, [

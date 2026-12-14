@@ -12,6 +12,7 @@ import {
 } from './hazards.js'
 import { isReducedMotion } from './settings.js'
 import { TEX3, cavebgKey } from './v3art.js'
+import { transKey } from './bg.js'
 
 const HW = PLAYER_BODY_W / 2
 const near = (a, b, d) => Math.abs(a - b) < d
@@ -203,7 +204,7 @@ export default class HazardSystem {
     }
     for (const cfg of this.level.throwers) {
       // art cell is 56x56 gp (body 30x40 at 13,16, from the spec); the placeholder reuses the snowman cell
-      const e = s.enemies.create(cfg.x, this.art ? cfg.y - 5 : cfg.y, this.art ? TEX3.thr[0] : TEX.thrower).setScale(1 / RES).setDepth(4)
+      const e = s.enemies.create(cfg.x, cfg.y - 5, this.art ? TEX3.thr[0] : TEX.thrower).setScale(1 / RES).setDepth(4)
       if (this.art) e.body.setSize(30 * RES, 40 * RES).setOffset(13 * RES, 16 * RES)
       else e.body.setSize(ENEMY_BODY.w * RES, ENEMY_BODY.h * RES).setOffset(((ENEMY_CELL.w - ENEMY_BODY.w) / 2) * RES, (ENEMY_CELL.h - ENEMY_BODY.h) * RES)
       e.body.setMaxVelocity(200, 600)
@@ -388,14 +389,17 @@ export default class HazardSystem {
     }
     for (const c of this.caveRects) {
       // backdrop: a grid of plain images of the (baked) backdrop texture. A TileSprite would allocate its own w x h canvas (13 MB for the T6 cave)
-      const bgKey = this.art && s.textures.exists(cavebgKey(this.level.caveTheme)) ? cavebgKey(this.level.caveTheme) : TEX.cavebg
+      const bgKey0 = this.art && s.textures.exists(cavebgKey(this.level.caveTheme)) ? cavebgKey(this.level.caveTheme) : TEX.cavebg
+      const bgKey = bgKey0
       const k = bgKey !== TEX.cavebg && s.game.cavebgScale ? s.game.cavebgScale : RES
       const src = s.textures.get(bgKey).getSourceImage(), tw = src.width / k, th = src.height / k // tile size in gp
       for (let ty = c.y; ty < c.y + c.h; ty += th) {
         for (let tx = c.x; tx < c.x + c.w; tx += tw) {
           const cw = Math.min(tw, c.x + c.w - tx), ch = Math.min(th, c.y + c.h - ty)
-          const im = s.add.image(tx, ty, bgKey).setOrigin(0, 0).setScale(1 / k).setDepth(-5)
-          if (cw < tw || ch < th) im.setCrop(0, 0, cw * k, ch * k)
+          const trans = ty === c.y && s.textures.exists(transKey()) // first 540 gp under the surface: the night -> cave transition backdrop
+          const kk = trans ? s.textures.get(transKey()).getSourceImage().width / 960 : k
+          const im = s.add.image(tx, ty, trans ? transKey() : bgKey).setOrigin(0, 0).setScale(1 / kk).setDepth(-5)
+          if (cw < tw || ch < th) im.setCrop(0, 0, cw * kk, ch * kk)
         }
       }
       // icicles hang from every ceiling piece that closes the cave (decoration, they never fall in this prototype)

@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { W, H, text, heading, setupCamera } from '../ui.js'
 import { queueCoreAssets, normalizeTextures } from '../assets.js'
+import { queueMain, applyMain } from '../art.js'
 import AudioManager from '../audio.js'
 import { getTestLevel } from '../TestLevels.js'
 
@@ -25,10 +26,13 @@ export default class BootScene extends Phaser.Scene {
     // A missing/corrupt file must never stop the game: we note it and use a fallback texture.
     this.load.on('loaderror', file => this.failed.add(file.key))
     queueCoreAssets(this.load)
+    queueMain(this.load)
   }
 
   create() {
     const missing = normalizeTextures(this, this.failed)
+    const have = applyMain(this) // designer's main set over the generated fallbacks
+    if (!have.player || !have.enemy || !have.present || !have.ui || !have.tiles) console.info('[assets] main art incomplete, fallbacks stay for:', Object.entries(have).filter(([, v]) => !v).map(([k]) => k).join(', '))
     if (missing.length && typeof console !== 'undefined') console.info('[assets] using fallback art for:', missing.join(', '))
     this.game.failedAssets = this.failed
     this.game.audio = new AudioManager(this.game)

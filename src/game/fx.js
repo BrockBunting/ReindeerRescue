@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { TEX } from './assets.js'
+import { TEXM } from './art.js'
 import { RES } from './res.js'
 import { isReducedMotion } from './settings.js'
 
@@ -68,6 +69,12 @@ export default class Feel {
     g.setVisible(true).setAlpha(1).setPosition(enemy.body.center.x, enemy.body.bottom).setFlipX(enemy.flipX)
     g.setScale(1 / RES)
     if (this.reduced) { g.setVisible(false); return }
+    if (this.scene.game.mainArt && this.scene.game.mainArt.enemy) { // designer art: squash frame, then the flat pile, then fade
+      g.setTexture(TEXM.squash).setFlipX(enemy.flipX)
+      this.scene.time.delayedCall(100, () => { if (g.visible) g.setTexture(TEXM.defeated) })
+      this.scene.tweens.add({ targets: g, alpha: 0, delay: 220, duration: 260, onComplete: () => g.setVisible(false) })
+      return
+    }
     this.scene.tweens.add({
       targets: g, scaleX: 1.5 / RES, scaleY: 0.12 / RES, alpha: 0, duration: 240, ease: 'Quad.easeOut',
       onComplete: () => g.setVisible(false)

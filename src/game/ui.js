@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { RES } from './res.js'
 import { readPad } from './input.js'
 import { isReducedMotion } from './settings.js'
+import { wideButton } from './art.js'
 
 export const W = 960
 export const H = 540
@@ -35,20 +36,28 @@ export function panel(scene, w = 560, h = 380, alpha = 0.6) {
  */
 export function createMenu(scene, items, { x = W / 2, y = 260, w = 340, h = 46, gap = 12, audio, onBack } = {}) {
   let selected = 0
+  // designer button art (3-slice wide button: blue idle, red focused, red pressed); the rectangle stays as the hit area / focus colour carrier and as the fallback look
+  const btn = scene.game.mainArt && scene.game.mainArt.btn ? { blue: wideButton(scene, 'blue', w, h), red: wideButton(scene, 'red', w, h), down: wideButton(scene, 'red_down', w, h) } : null
+  const art = !!(btn && btn.blue && btn.red && btn.down)
+  if (art) scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { for (const k of Object.values(btn)) if (scene.textures.exists(k)) scene.textures.remove(k) })
   const rows = items.map((it, i) => {
     const cy = y + i * (h + gap)
-    const bg = scene.add.rectangle(x, cy, w, h, 0x1b2a41, 0.94).setStrokeStyle(2, 0x6c8ebf)
+    const bg = scene.add.rectangle(x, cy, w, h, 0x1b2a41, art ? 0 : 0.94).setStrokeStyle(2, 0x6c8ebf)
+    const img = art ? scene.add.image(x, cy, btn.blue).setScale(1 / RES) : null
+    if (art) bg.setStrokeStyle()
     const label = text(scene, x, cy, '', 22)
     bg.setInteractive({ useHandCursor: true })
     bg.on('pointerover', () => { if (selected !== i) { selected = i; paint() } })
     bg.on('pointerdown', pointer => {
       selected = i; paint()
+      if (img) img.setTexture(btn.down)
       if (it.onLeft && pointer.worldX < x - w / 4) it.onLeft()
       else if (it.onRight && pointer.worldX > x + w / 4) it.onRight()
       else it.onSelect && it.onSelect()
       refresh()
     })
-    return { bg, label, it, cy }
+    bg.on('pointerup', () => paint()); bg.on('pointerout', () => paint())
+    return { bg, label, it, cy, img }
   })
   const ring = scene.add.rectangle(x, y, w + 12, h + 12).setStrokeStyle(4, 0xffffff, 0.95).setFillStyle(0, 0)
   const markL = text(scene, x - w / 2 - 22, y, '▶', 20, '#ffd54f')
@@ -60,8 +69,9 @@ export function createMenu(scene, items, { x = W / 2, y = 260, w = 340, h = 46, 
   function paint() {
     rows.forEach((r, i) => {
       const on = i === selected
-      r.bg.setFillStyle(on ? 0xc41e3a : 0x1b2a41, on ? 1 : 0.94)
-      r.bg.setStrokeStyle(2, on ? 0xffd54f : 0x6c8ebf)
+      r.bg.setFillStyle(on ? 0xc41e3a : 0x1b2a41, art ? 0 : on ? 1 : 0.94)
+      if (art) r.img.setTexture(on ? btn.red : btn.blue)
+      else r.bg.setStrokeStyle(2, on ? 0xffd54f : 0x6c8ebf)
     })
     const cy = rows[selected].cy
     ring.setY(cy); markL.setY(cy); markR.setY(cy)

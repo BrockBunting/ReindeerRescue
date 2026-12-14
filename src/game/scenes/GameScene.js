@@ -14,6 +14,8 @@ import { unlockLevel, updateSave, loadSave } from '../storage.js'
 import { W, H, FONT, snow, setupCamera } from '../ui.js'
 import { RES } from '../res.js'
 import { buildParallax } from '../parallax.js'
+import { TEXM, groundChunks, platformTexture } from '../art.js'
+import { THEME4, queueBg4, bakeBg4, buildBg4, layerKey } from '../bg.js'
 import Feel from '../fx.js'
 import { isReducedMotion } from '../settings.js'
 import { readPad } from '../input.js'
@@ -39,12 +41,9 @@ export default class GameScene extends Phaser.Scene {
   }
 
   preload() {
-    // only the background this level needs (the rest are fetched when first used)
-    const key = this.level.bgTheme
-    if (!this.textures.exists(key) && BACKGROUND_FILES[key]) {
-      this.load.on('loaderror', f => this.game.failedAssets && this.game.failedAssets.add(f.key))
-      queueBackground(this.load, key)
-    }
+    // the 4 parallax layers of the themes this level needs (the rest are fetched when first used)
+    this.load.on('loaderror', f => this.game.failedAssets && this.game.failedAssets.add(f.key))
+    this.bgThemes().forEach(t => queueBg4(this, t))
     // designer art v3 (hazards, caves, one-way ledges): only the levels that use a group load it, once per page; missing files fall back to placeholders
     if (groupsFor(this.level).size || (this.level.caves || []).length) {
       this.load.on('loaderror', f => this.game.failedAssets && this.game.failedAssets.add(f.key))
@@ -52,8 +51,15 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
+  // parallax themes: vertical + cave levels use nightvt (caves add the trans_night_cave backdrop), classic levels night / village / aurora
+  bgThemes() {
+    const L = this.level, t = this.tall ? 'nightvt' : THEME4[L.bgTheme]
+    return [t, ...((L.caves || []).length ? ['trans_night_cave'] : [])].filter(Boolean)
+  }
+
   create() {
     this.audio = this.game.audio
+    this.ma = this.game.mainArt || {}
     const L = this.level
     if (groupsFor(L).size || (L.caves || []).length) applyV3Art(this, L)
     // Two cameras: main (world, zoomed by RES) and a fixed HUD camera. Objects made inside
@@ -128,7 +134,10 @@ export default class GameScene extends Phaser.Scene {
 
   // ---- construction ---------------------------------------------------------------------
   buildBackground(L) {
-    const key = ensureBackground(this, L.bgTheme, this.game.failedAssets)
+    const themes = this.bgThemes()
+    const ok = themes.map(t => bakeBg4(this, t))
+    if (ok[0] && themes[0]) { this.parallax = buildBg4(this, themes[0], L.worldWidth, L.worldHeight, this.tall); return }
+    const key = ensureBackground(this, L.bgTheme, this.game.failedAssets) // fallback: generated sky + treeline
     const start = L.platforms.find(p => Math.abs(p.x - L.startX) <= p.width / 2) || L.platforms[0]
     this.parallax = buildParallax(this, L.bgTheme, key, L.worldWidth, this.tall ? { surfaceY: start.y - start.height / 2 } : null)
   }
@@ -138,7 +147,12 @@ export default class GameScene extends Phaser.Scene {
     this.colliders = []
     L.platforms.forEach(p => {
       if (p.isGround) {
-        const g = this.add.tileSprite(p.x, p.y, p.width, p.height, TEX.ground).setTileScale(1 / RES).setDepth(1)
+        const gc = this.ma.tiles ? groundChunks(this, p) : null
+        let g
+        if (gc) {
+          gc.forEach(c => this.add.image(c.x, c.y, c.key).setOrigin(0, 0).setScale(1 / RES).setDepth(1))
+          g = this.add.rectangle(p.x, p.y, p.width, p.height).setVisible(false)
+        } else g = this.add.tileSprite(p.x, p.y, p.width, p.height, TEX.ground).setTileScale(1 / RES).setDepth(1)
         this.physics.add.existing(g, true)
         this.ground = g
         this.colliders.push(g)
@@ -155,8 +169,10 @@ export default class GameScene extends Phaser.Scene {
         const oneWay = p.kind === 'oneway_cave' || p.kind === 'oneway_snow'
         const grp = p.kind === 'oneway_snow' ? 'snow' : 'cave'
         const lt = (p.kind === 'ledge' || oneWay) && hasGroup(this, grp) ? ledgeTexture(this, p.width, p.kind) : null
-        const s = this.platforms.create(p.x, p.y, lt || TEX.platform).setDepth(1)
-        s.setDisplaySize(p.width, p.height).refreshBody()
+        const pt = !oneWay && !p.kind && this.ma.tiles && p.height === 22 ? platformTexture(this, p.width) : null // designer platform: caps + 16 gp slices
+        const s = this.platforms.create(p.x, p.y, pt ? pt.key : lt || TEX.platform).setDepth(1)
+        if (pt) { s.setScale(1 / RES).refreshBody(); s.body.setSize(p.width, p.height) } // the body keeps the real generator width
+        else s.setDisplaySize(p.width, p.height).refreshBody()
         if (p.kind === 'ledge' && !lt) s.setTint(0xa8d8ff) // icy ledge (placeholder)
         if (oneWay) {
           // jump-through shelf: only the top collides (image top = collision line, 13 gp tall)
@@ -169,16 +185,17 @@ export default class GameScene extends Phaser.Scene {
     // presents: static bodies (they never move, no gravity => they can't fall through or float)
     this.presents = this.physics.add.staticGroup()
     L.presents.forEach(p => {
-      const s = this.presents.create(p.x, p.y, TEX.present).setScale(1 / RES).setDepth(2)
+      const s = this.presents.create(p.x, p.y + 17, TEX.present).setOrigin(0.5, 1).setScale(1 / RES).setDepth(2) // bottom of the cell on the platform top
       s.refreshBody()
-      if (!this.reduced) this.tweens.add({ targets: s, angle: { from: -6, to: 6 }, duration: 700 + (p.x % 5) * 60, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
+      s.pf = Math.floor(p.x / 7) % 6
+      if (!this.reduced && !this.ma.present) this.tweens.add({ targets: s, angle: { from: -6, to: 6 }, duration: 700 + (p.x % 5) * 60, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
     })
     this.totalPresents = L.presents.length
 
     // snowmen patrol their platform (min/max already keep the whole body on the platform)
     this.enemies = this.physics.add.group({ allowGravity: true, collideWorldBounds: true })
     L.enemies.forEach(e => {
-      const s = this.enemies.create(e.x, e.y, TEX.enemy).setScale(1 / RES).setDepth(3)
+      const s = this.enemies.create(e.x, e.y - 5, TEX.enemy).setScale(1 / RES).setDepth(3) // 56 gp cell: feet stay where the 46 gp cell had them
       s.body.setSize(ENEMY_BODY.w * RES, ENEMY_BODY.h * RES).setOffset(((ENEMY_CELL.w - ENEMY_BODY.w) / 2) * RES, (ENEMY_CELL.h - ENEMY_BODY.h) * RES)
       s.body.setMaxVelocity(200, 600)
       s.patrol = { min: e.minX, max: e.maxX, speed: e.speed, dir: e.direction }
@@ -250,7 +267,15 @@ export default class GameScene extends Phaser.Scene {
     this.hudLives = hud(this.add.text(W - 150, 20, '', { ...style, fontSize: '24px', color: '#ff5a6e' })).setOrigin(1, 0)
     // pause button (also the touch pause)
     const pb = hud(this.add.rectangle(W - 30, 34, 44, 44, 0x000814, 0.6).setStrokeStyle(2, 0x6c8ebf)).setInteractive({ useHandCursor: true })
-    hud(this.add.text(W - 30, 34, 'II', { fontFamily: FONT, fontSize: '20px', color: '#fff', fontStyle: 'bold', resolution: RES }).setOrigin(0.5))
+    const pt = hud(this.add.text(W - 30, 34, 'II', { fontFamily: FONT, fontSize: '20px', color: '#fff', fontStyle: 'bold', resolution: RES }).setOrigin(0.5))
+    if (this.ma.ui) { // designer art: round pause button (pressed state while held), heart icons, present + star icons
+      pb.setFillStyle(0, 0).setStrokeStyle(); pt.setVisible(false)
+      const pi = hud(this.add.image(W - 30, 34, TEXM.pause).setScale(1 / RES))
+      pb.on('pointerdown', () => pi.setTexture(TEXM.pauseDown)); pb.on('pointerup', () => pi.setTexture(TEXM.pause)); pb.on('pointerout', () => pi.setTexture(TEXM.pause))
+      this.hudLives.setVisible(false)
+      this.hudHearts = [0, 1, 2].map(i => hud(this.add.image(W - 190 + i * 34, 34, TEXM.heart).setScale(1 / RES)))
+      hud(this.add.image(222, 52, TEXM.presentIcon).setScale(1 / RES)); hud(this.add.image(222, 74, TEXM.star).setScale(1 / RES))
+    }
     pb.on('pointerdown', () => this.pauseGame())
     this.hitFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xff2a2a, 1).setAlpha(0).setDepth(d - 1)
     this.banner = this.add.text(W / 2, 150, '', { fontFamily: FONT, fontSize: '54px', fontStyle: 'bold', color: '#ffd54f', stroke: '#0a1628', strokeThickness: 8, resolution: RES })
@@ -331,6 +356,7 @@ export default class GameScene extends Phaser.Scene {
     this.hudPresents.setText('Presents ' + this.collected + ' / ' + this.totalPresents)
     this.hudScore.setText('Score ' + this.score)
     this.hudLives.setText('\u2665'.repeat(Math.max(0, this.lives)))
+    if (this.hudHearts) this.hudHearts.forEach((h, i) => h.setTexture(i < this.lives ? TEXM.heart : TEXM.heartEmpty))
   }
 
   showBanner(str) {
@@ -354,9 +380,29 @@ export default class GameScene extends Phaser.Scene {
     this.score += pts
     this.audio.sfx('collect')
     this.sparks.explode(18, present.x, present.y)
+    if (this.ma.present && !this.reduced) this.presentBurst(present.x, present.y - 20)
     this.popup(present.x, present.y - 20, '+' + pts)
     this.updateHud()
     if (this.collected >= this.totalPresents) this.finishLevel()
+  }
+
+  // the designer's 6-frame collect burst (96 gp, 16 fps), centred on the present
+  presentBurst(x, y) {
+    const im = this.add.image(x, y, TEXM.burst[0]).setScale(1 / RES).setDepth(50)
+    let i = 0
+    this.time.addEvent({ delay: 62, repeat: 5, callback: () => { i++; if (i > 5) im.destroy(); else im.setTexture(TEXM.burst[i]) } })
+  }
+
+  // pose from the designer's animation set: hurt during the knockback, rise / apex / fall in the air, 8-frame run (speed follows |vx|), 4-frame idle
+  animatePlayer(onGround, body, dt) {
+    let tex
+    if (this.gameTime < this.knockUntil) tex = TEXM.hurt
+    else if (!onGround) { const vy = body.velocity.y; tex = vy < -60 ? TEXM.rise : vy > 60 ? TEXM.fall : TEXM.apex }
+    else if (body.velocity.x !== 0) {
+      this.runPhase = (this.runPhase || 0) + (dt / 1000) * 14 * Math.max(0.6, Math.abs(body.velocity.x) / 200)
+      tex = TEXM.run[Math.floor(this.runPhase) % 8]
+    } else tex = this.reduced ? TEXM.idle[0] : TEXM.idle[Math.floor(this.gameTime / 200) % 4]
+    this.setPose(tex)
   }
 
   hitEnemy(player, enemy) {
@@ -515,9 +561,11 @@ export default class GameScene extends Phaser.Scene {
     if (this.hints.length) this.updateHints()
 
     // pose (a two-frame gait while running)
-    if (!onGround) this.setPose(TEX.jump)
+    if (this.ma.player) this.animatePlayer(onGround, body, dt)
+    else if (!onGround) this.setPose(TEX.jump)
     else if (body.velocity.x !== 0) this.setPose(Math.floor(this.gameTime / 110) % 2 ? TEX.run : TEX.idle)
     else this.setPose(TEX.idle)
+    if (this.ma.present && !this.reduced) this.presents.children.iterate(s => { if (s && s.active) { const f = (Math.floor(this.gameTime / 125) + s.pf) % 6; if (f !== s.af) { s.af = f; s.setTexture(TEXM.pIdle[f], undefined, false, false) } } })
 
     // enemy patrol: reverse at the ends of the platform (limits are precomputed per platform)
     this.enemies.children.iterate(e => {
@@ -528,7 +576,8 @@ export default class GameScene extends Phaser.Scene {
       if (e.x <= p.min) p.dir = 1
       else if (e.x >= p.max) p.dir = -1
       e.body.setVelocityX(p.speed * p.dir)
-      e.setFlipX(p.dir > 0)
+      if (this.ma.enemy) { e.setFlipX(p.dir < 0); e.setTexture(TEXM.walk[Math.floor(this.gameTime / 143) % 4], undefined, false, false) } // art faces right, 4 frames @ 7 fps
+      else e.setFlipX(p.dir > 0)
     })
 
     if (this.player.y > this.level.killY) this.damage('fall')

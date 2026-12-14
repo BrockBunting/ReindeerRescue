@@ -53,8 +53,8 @@ export const TEX = {
 
 export const PLAYER_CELL = { w: 64, h: 64 } // all three reindeer poses share this cell
 export const PLAYER_HEIGHT = 56 // idle pose is scaled so its trimmed art is this tall
-export const PRESENT_SIZE = 36
-export const ENEMY_CELL = { w: 50, h: 46 }
+export const PRESENT_SIZE = 40 // the designer's present cell (art bottom-aligned)
+export const ENEMY_CELL = { w: 56, h: 56 } // the designer's snowman cell; the hitbox below is unchanged
 export const ENEMY_BODY = { w: 36, h: 40 }
 export const PLATFORM_TEX = { w: 432, h: 72 } // stretched to every platform's size at draw time
 export const GROUND_TEX = { w: 320, h: 80 } // one seamless (mirrored) repeat unit for the ground strip
@@ -68,7 +68,6 @@ export const PLAYER_BODY_OFFSET = {
 export function queueCoreAssets(loader) {
   loader.setPath(ASSET_DIR)
   for (const [key, file] of Object.entries(SPRITE_FILES)) loader.image(key, file)
-  loader.image('bg_night', BACKGROUND_FILES.bg_night)
   for (const [key, files] of Object.entries(AUDIO_FILES)) loader.audio(key, files)
 }
 
@@ -215,7 +214,7 @@ export function normalizeTextures(scene, failed) {
     const c = makeCanvas(w, h), ctx = c.getContext('2d')
     const img = sourceOf(scene, 'enemy', failed)
     if (img) {
-      const b = alphaBBox(img), s2 = Math.min((w - 2 * K) / b.w, (h - K) / b.h)
+      const b = alphaBBox(img), s2 = Math.min((w - 2 * K) / b.w, (46 * K) / b.h)
       drawScaled(img, b, ctx, (w - b.w * s2) / 2, h - b.h * s2, b.w * s2, b.h * s2)
     } else { missing.push('enemy'); fallback(ctx, FALLBACK.enemy, ENEMY_CELL.w, ENEMY_CELL.h) }
     newTexture(scene, TEX.enemy, c)
