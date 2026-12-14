@@ -7,10 +7,10 @@ import {
   TEX, PLAYER_BODY_OFFSET, ENEMY_CELL, ENEMY_BODY, BACKGROUND_FILES, queueBackground, ensureBackground
 } from '../assets.js'
 import { unlockLevel, updateSave, loadSave } from '../storage.js'
-import { W, H, FONT, text, snow, setupCamera, zoomOffsetX, zoomOffsetY } from '../ui.js'
+import { W, H, FONT, snow, setupCamera } from '../ui.js'
 import { RES } from '../res.js'
+import { buildParallax } from '../parallax.js'
 
-const PARALLAX = 0.3
 const MAX_DT = 50 // ms: clamp so a stalled tab / slow frame can't skip timers or teleport the player
 const INVULN_MS = 1500
 const KNOCKBACK_MS = 260
@@ -78,7 +78,13 @@ export default class GameScene extends Phaser.Scene {
       tint: [0xffd54f, 0xff5252, 0x69f0ae, 0x40c4ff], emitting: false
     }).setDepth(50)
 
-    this.hudMode(() => { this.flakes = snow(this, 4) })
+    // two capped snow layers (far: small + slow, near: big + fast), drawn on the HUD camera
+    this.hudMode(() => {
+      this.flakes = [
+        snow(this, 4, { max: 70, speed: 0.8, size: 0.7, alpha: 0.7, frequency: 110 }),
+        snow(this, 6, { max: 22, speed: 1.6, size: 1.8, alpha: 0.9, frequency: 380 })
+      ]
+    })
 
     // lifecycle: listen to the game for focus loss, and ALWAYS unhook in shutdown
     this.onBlur = () => this.pauseGame()
@@ -94,20 +100,7 @@ export default class GameScene extends Phaser.Scene {
   // ---- construction ---------------------------------------------------------------------
   buildBackground(L) {
     const key = ensureBackground(this, L.bgTheme, this.game.failedAssets)
-    const src = this.textures.get(key).getSourceImage()
-    // Scale uniformly so the picture exactly fills the 540px view height (no stretching).
-    const scale = H / src.height
-    const tileW = src.width * scale
-    // Mirrored tiles repeat seamlessly; they scroll at PARALLAX of the camera speed.
-    const needed = Math.ceil((L.worldWidth * PARALLAX + W) / tileW) + 1
-    this.bgTiles = []
-    // objects with scrollFactor f sit (1-f)*zoomOffset away from where a 1x camera would put them
-    const ox = zoomOffsetX() * (1 - PARALLAX), oy = zoomOffsetY()
-    for (let i = 0; i < needed; i++) {
-      const img = this.add.image(i * tileW + tileW / 2 + ox, H / 2 + oy, key)
-        .setScale(scale).setScrollFactor(PARALLAX, 0).setDepth(-10).setFlipX(i % 2 === 1)
-      this.bgTiles.push(img)
-    }
+    this.parallax = buildParallax(this, L.bgTheme, key, L.worldWidth)
   }
 
   buildWorld(L) {
@@ -401,7 +394,7 @@ export default class GameScene extends Phaser.Scene {
     this.tweens.killAll()
     this.time.removeAllEvents()
     this.input.keyboard.removeAllListeners()
-    this.bgTiles = null
+    this.parallax = null
     this.popups = null
   }
 }

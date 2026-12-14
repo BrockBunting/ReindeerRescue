@@ -91,12 +91,12 @@ export function setupCamera(scene, cam = scene.cameras.main) {
 }
 
 // Snow that falls forever; uses one pooled particle emitter (no per-frame allocation).
-export function snow(scene, depth = 5) {
+export function snow(scene, depth = 5, { max = 120, speed = 1, size = 1, alpha = 1, frequency = 90 } = {}) {
   return scene.add.particles(0, 0, 'spr_flake', {
     x: { min: -20, max: W + 20 }, y: -10,
-    lifespan: 7000, speedY: { min: 35, max: 80 }, speedX: { min: -18, max: 18 },
-    scale: { min: 0.6 / RES, max: 1.6 / RES }, alpha: { min: 0.4, max: 0.9 },
-    frequency: 90, quantity: 1, maxAliveParticles: 120
+    lifespan: 7000 / speed, speedY: { min: 35 * speed, max: 80 * speed }, speedX: { min: -18, max: 18 },
+    scale: { min: (0.6 * size) / RES, max: (1.6 * size) / RES }, alpha: { min: 0.4 * alpha, max: 0.9 * alpha },
+    frequency, quantity: 1, maxAliveParticles: max
   }).setDepth(depth)
 }
 
