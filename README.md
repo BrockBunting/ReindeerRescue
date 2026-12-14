@@ -116,3 +116,12 @@ Screenshots go to `/workspace/screenshots-v5` (pass 2 set: `/workspace/screensho
 * Parallax is 3 layers built from the one background picture (far picture, mid strip, procedural pines); separate layered art would look better.
 * Gamepad support is verified with an injected fake pad only; please try real hardware (see the checklist).
 * Audio is silent until the first click/tap/key (browser autoplay rule); the title screen click satisfies it.
+
+### v6 prototype levels (dev only)
+
+`/?debug&test=1` … `/?debug&test=6` open the hazard / vertical / ice-cave prototypes (never saved, not part of the 25 levels). Design: `docs/DESIGN_PLAN_v6.md`.
+
+```
+npm run verify:test-levels   # reachability + hazard timing + soft-lock check for the six test levels
+npm run qa:v6                # drives every mechanic in headless Chrome (dev server), writes screenshots to V6_OUT (default /workspace/screenshots-v5/v6-proto)
+```

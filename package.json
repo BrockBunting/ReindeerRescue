@@ -16,7 +16,8 @@
     "qa:hidpi": "node scripts/qa-hidpi.mjs",
     "qa:a11y": "node scripts/qa-a11y.mjs",
     "qa:save": "node scripts/qa-save.mjs",
-    "make:bgm": "python3 scripts/make-bgm.py"
+    "make:bgm": "python3 scripts/make-bgm.py",
+    "qa:v6": "node scripts/qa-v6-proto.mjs"
   },
   "dependencies": {
     "phaser": "^3.80.1",
