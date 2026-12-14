@@ -19,9 +19,14 @@ export default class TitleScene extends Phaser.Scene {
     const key = ensureBackground(this, 'bg_night', this.game.failedAssets)
     const bg = coverImage(this, key)
     bg.setScale(bg.scale * 1.08)
-    if (!isReducedMotion()) this.tweens.add({ targets: bg, x: W / 2 + 22, duration: 14000, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
+    const drift = this.tweens.add({ targets: bg, x: W / 2 + 22, duration: 14000, yoyo: true, repeat: -1, ease: 'Sine.inOut' })
     this.add.rectangle(W / 2, H / 2, W, H, 0x000814, 0.35)
-    snow(this)
+    const flakes = snow(this)
+    const applyMotion = () => { // live: also applied the moment the toggle below is pressed
+      const r = isReducedMotion()
+      if (r) { drift.pause(); bg.x = W / 2; flakes.stop(); flakes.killAll(); flakes.setVisible(false) } else { drift.resume(); flakes.setVisible(true); flakes.start() }
+    }
+    applyMotion()
 
     this.add.image(W / 2 - 330, 120, 'spr_idle').setScale(1.9 / RES)
     this.add.image(W / 2 + 330, 120, 'spr_present').setScale(1.8 / RES)
@@ -42,7 +47,7 @@ export default class TitleScene extends Phaser.Scene {
       },
       {
         label: () => 'Reduced motion: ' + (isReducedMotion() ? 'ON' : 'OFF'),
-        onSelect: () => { toggleReducedMotion(); audio.sfx('click') }
+        onSelect: () => { toggleReducedMotion(); applyMotion(); audio.sfx('click') }
       }
     ], { y: 200, h: 40, gap: 8, audio })
 
@@ -52,7 +57,7 @@ export default class TitleScene extends Phaser.Scene {
     text(this, lx, ly - 6, 'CONTROLS', 16, '#ffd54f', { fontStyle: 'bold' })
     const legend = [
       'Move: arrows or A / D        Jump: Up / W / Space',
-      'Pause: Esc or P    Sound: M    Debug FPS: F3    Gamepad: stick / D-pad, A jump, Start pause',
+      'Pause: Esc or P    Sound: M      Gamepad: stick / D-pad, A jump, Start pause',
       'Collect every present to finish the level - stomp snowmen from above!'
     ]
     legend.forEach((l, i) => text(this, lx, ly + 20 + i * 24, l, 15, '#e6f0ff', { strokeThickness: 2 }))

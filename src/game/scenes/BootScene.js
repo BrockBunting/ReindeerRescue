@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import { W, H, text, heading, setupCamera } from '../ui.js'
 import { queueCoreAssets, normalizeTextures } from '../assets.js'
 import AudioManager from '../audio.js'
-import { getTestLevel } from '../TestLevels.js'
+import { DEBUG, debugParam } from '../debug.js'
 
 // Boot + Preload: loading bar, then builds the normalised runtime textures and the audio manager.
 export default class BootScene extends Phaser.Scene {
@@ -32,13 +32,18 @@ export default class BootScene extends Phaser.Scene {
     if (missing.length && typeof console !== 'undefined') console.info('[assets] using fallback art for:', missing.join(', '))
     this.game.failedAssets = this.failed
     this.game.audio = new AudioManager(this.game)
-    this.scene.launch('Debug') // hidden FPS overlay, toggled with F3 / backquote
-    // dev-only prototype levels: /?debug&test=N jumps straight into test level N (see TestLevels.js, docs/DESIGN_PLAN_v6.md)
-    const q = typeof window !== 'undefined' ? window.location.search : ''
-    const test = /[?&]debug\b/.test(q) ? Number((/[?&]test=(\d+)/.exec(q) || [])[1]) : 0
-    const lvl = /[?&]debug\b/.test(q) ? Number((/[?&]lvl=(\d+)/.exec(q) || [])[1]) : 0 // debug only: /?debug&lvl=N starts campaign level N
-    if (test > 0 && getTestLevel(test)) this.scene.start('Game', { test, level: 1, score: 0 })
-    else if (lvl > 0) this.scene.start('Game', { level: lvl, score: 0 })
-    else this.scene.start('Title')
+    if (DEBUG) {
+      // dev / QA builds only (lazy chunks, absent from the production bundle): FPS overlay (F3), /?debug&test=N prototype levels, /?debug&lvl=N campaign jump
+      Promise.all([import('../TestLevels.js'), import('./DebugScene.js')]).then(([tl, dbg]) => {
+        this.game.testLevels = tl
+        this.scene.add('Debug', dbg.default, true)
+        const test = debugParam('test'), lvl = debugParam('lvl')
+        if (test > 0 && tl.getTestLevel(test)) this.scene.start('Game', { test, level: 1, score: 0 })
+        else if (lvl > 0) this.scene.start('Game', { level: lvl, score: 0 })
+        else this.scene.start('Title')
+      })
+      return
+    }
+    this.scene.start('Title')
   }
 }
