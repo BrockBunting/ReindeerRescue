@@ -69,7 +69,7 @@ const result = await page.evaluate(async ([MAXL, MINL, routes]) => {
       step(6)
       if (g.collected !== before + 1) out.failures.push('level ' + lvl + ' present at ' + pr.x + ' not collected when standing on its platform')
     }
-    const nChain = g.level.chainCount !== undefined ? g.level.chainCount : (g.level.rotators || []).length + (g.level.pushers || []).length + (g.level.throwers || []).length ? 0 : plats.length - 1
+    const nChain = g.level.chainCount || 0 // only classic chain levels (A-D) have a platform chain
     for (let i = 2; i <= nChain; i++) {
       const src = plats[i - 1], dst = plats[i]
       const srcTop = src.y - src.height / 2, dstTop = dst.y - dst.height / 2
@@ -109,7 +109,7 @@ const result = await page.evaluate(async ([MAXL, MINL, routes]) => {
       step(20)
       const stood = p.body.blocked.down || p.body.touching.down
       if (e.jump) g.touchJumpEdge = true
-      let ok = false
+      let ok = false, endInfo = ''
       for (let f = 0; f < 400; f++) {
         g.touch.right = f < e.hold && e.dir > 0
         g.touch.left = f < e.hold && e.dir < 0
@@ -118,13 +118,14 @@ const result = await page.evaluate(async ([MAXL, MINL, routes]) => {
         const grounded = b.blocked.down || b.touching.down
         if (f > 3 && grounded && b.velocity.y === 0) {
           const cx = b.center.x
-          if (Math.abs(b.bottom - e.db.t) < 1.5 && cx >= e.db.l - 1 && cx <= e.db.r + 1) ok = true
+          endInfo = ' landed x=' + Math.round(cx) + ' bottom=' + Math.round(b.bottom) + ' (want top ' + Math.round(e.db.t) + ', x ' + Math.round(e.db.l) + '..' + Math.round(e.db.r) + ', hold ' + e.hold + ' dir ' + e.dir + ' jump ' + e.jump + ')'
+          if (Math.abs(b.bottom - e.db.t) < 1.5 && cx + 14 > e.db.l - 1 && cx - 14 < e.db.r + 1) ok = true // the sim lands on any overlap with the top face (edge landings)
           break
         }
       }
       g.touch.right = g.touch.left = false
       out.routeEdges = (out.routeEdges || 0) + 1
-      if (!ok || !stood) out.failures.push('level ' + lvl + ' route edge ' + e.src + '->' + e.dst + (stood ? '' : ' (could not stand on source)') + ' at x0=' + Math.round(e.x0))
+      if (!ok || !stood) out.failures.push('level ' + lvl + ' route edge ' + e.src + '->' + e.dst + (stood ? '' : ' (could not stand on source)') + ' at x0=' + Math.round(e.x0) + endInfo)
     }
   }
   game.loop.wake()

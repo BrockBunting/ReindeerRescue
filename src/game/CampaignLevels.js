@@ -101,7 +101,7 @@ function classic(n, plan, attempt) {
   const rand = rng(n * 104729 + 977 + attempt * 7919)
   const base = generateClassic(n)
   const G = GROUND_TOP
-  if (plan.rot.length + plan.push.length + plan.thr.length === 0) return { ...base, num: n }
+  if (plan.rot.length + plan.push.length + plan.thr.length === 0) return { ...base, num: n, chainCount: base.platforms.length - 1 }
   const chain = base.platforms.slice(1)
   const chainRight = Math.max(...chain.map(p => p.x + p.width / 2))
   const used = new Set()
