@@ -195,7 +195,7 @@ for (const level of TEST_LEVELS) {
     if (f < MIN_SAFE && (plats[i] || {}).kind !== 'ledge') warn(level, 'walking the whole of ' + label(i) + ' has only ' + Math.round(f * 100) + '% safe start times (you can wait or jump around; informational)')
   })
 
-  const caveArea = (level.caves || []).reduce((a, c) => a + c.w * c.h, 0)
+  const caveArea = (level.caves || []).reduce((a, c) => a + c.w * (c.y + c.h - (c.ceil ?? c.y)), 0)
   const share = caveArea / (level.worldWidth * level.worldHeight)
   const row = { id: level.id, name: level.name, size: level.worldWidth + 'x' + level.worldHeight, solids: boxes.length, edges: nEdges,
     presents: level.presents.length + ' (' + stand + ' stand, ' + jumpCollect + ' jump, ' + guarded + ' guarded)',

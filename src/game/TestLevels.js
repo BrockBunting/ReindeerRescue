@@ -186,7 +186,8 @@ function t6() {
     pushers: [pusher(1480, CF, 1, 96, { cycle: 2.7, phase: 0.3 })],
     throwers: [thrower(2000, CF, { windup: 0.65, speed: 240, cooldown: 3.2 })],
     checkpoints: [lantern(1000, CF), lantern(2100, CF)],
-    caves: [{ x: 0, y: S + 100, w: W, h: CF - (S + 100) }]
+    // backdrop covers everything under the surface line to the bottom of the world (shaft openings + the pit); 'ceil' = underside of the rock lid
+    caves: [{ x: 0, y: S, w: W, h: H - S, ceil: S + 100 }]
   }
 }
 

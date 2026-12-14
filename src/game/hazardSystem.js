@@ -317,9 +317,9 @@ export default class HazardSystem {
       let x = c.x + 40, seed = 7
       const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
       while (x < c.x + c.w - 40) {
-        if (solids.some(b => b.l <= x - 14 && b.r >= x + 14 && Math.abs(b.b - c.y) < 2)) {
+        if (solids.some(b => b.l <= x - 14 && b.r >= x + 14 && Math.abs(b.b - (c.ceil ?? c.y)) < 2)) {
           const k = 0.7 + rnd() * 0.5
-          s.add.image(x, this.art ? c.y : c.y - 1, TEX.icicle).setOrigin(0.5, this.art ? 8 / 56 : 0).setScale(k / RES).setDepth(0.5)
+          s.add.image(x, (c.ceil ?? c.y) - (this.art ? 0 : 1), TEX.icicle).setOrigin(0.5, this.art ? 8 / 56 : 0).setScale(k / RES).setDepth(0.5)
         }
         x += 70 + rnd() * 110
       }
