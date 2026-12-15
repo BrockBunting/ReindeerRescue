@@ -1,0 +1,59 @@
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #0a1628;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  font-family: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  color: #fff;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+#game {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#game canvas {
+  display: block;
+  position: relative;
+  z-index: 1;
+  outline: none;
+}
+.boot-msg {
+  position: absolute;
+  margin: 0;
+  color: #cfe3ff;
+  font-size: 1.1rem;
+}
+/* small portrait screens: the 16:9 canvas is tiny, nudge the player to rotate */
+#rotate-hint {
+  display: none;
+  position: fixed;
+  inset: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  font-size: 1.2rem;
+  background: #0a1628;
+  color: #ffd54f;
+  z-index: 50;
+}
+#rotate-hint .rotate-icon { font-size: 4rem; line-height: 1; animation: rotate-nudge 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { #rotate-hint .rotate-icon { animation: none; } }
+@keyframes rotate-nudge { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (max-width: 700px) {
+  #rotate-hint { display: flex; }
+}

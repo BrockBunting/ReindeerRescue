@@ -7,7 +7,21 @@
     "dev": "vite",
     "start": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "build:qa": "VITE_QA=1 vite build --outDir dist-qa",
+    "preview:qa": "vite preview --outDir dist-qa --port 4300",
+    "preview": "vite preview",
+    "verify:levels": "node scripts/verify-levels.mjs",
+    "verify:test-levels": "node scripts/verify-test-levels.mjs",
+    "qa": "node scripts/qa-smoke.mjs",
+    "qa:reach": "node scripts/qa-engine-reach.mjs",
+    "qa:missing-assets": "node scripts/qa-missing-assets.mjs",
+    "qa:hidpi": "node scripts/qa-hidpi.mjs",
+    "qa:a11y": "node scripts/qa-a11y.mjs",
+    "qa:save": "node scripts/qa-save.mjs",
+    "make:bgm": "python3 scripts/make-bgm.py",
+    "qa:v6": "node scripts/qa-v6-proto.mjs",
+    "qa:v6-levels": "node scripts/qa-v6-levels.mjs",
+    "qa:damage": "node scripts/qa-damage.mjs"
   },
   "dependencies": {
     "phaser": "^3.80.1",
@@ -16,6 +30,8 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
+    "playwright-core": "^1.66.0",
     "vite": "^5.4.8"
-  }
+  },
+  "description": "Reindeer Rescue - a Christmas browser platformer (Phaser 3 + React + Vite)"
 }
