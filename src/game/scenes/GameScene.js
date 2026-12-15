@@ -176,7 +176,9 @@ export default class GameScene extends Phaser.Scene {
         const lt = (p.kind === 'ledge' || oneWay) && hasGroup(this, grp) ? ledgeTexture(this, p.width, p.kind) : null
         const pt = !oneWay && !p.kind && this.ma.tiles && p.height === 22 ? platformTexture(this, p.width) : null // designer platform: caps + 16 gp slices
         const s = this.platforms.create(p.x, p.y, pt ? pt.key : lt || TEX.platform).setDepth(1)
-        if (pt) { s.setScale(1 / RES).refreshBody(); s.body.setSize(p.width, p.height) } // the body keeps the real generator width
+        if (pt) { // the body keeps the real generator width and sits exactly on the generator's box (setSize's centring floors odd widths: 0.5 px, enough to break worst-case edge takeoffs)
+          s.setScale(1 / RES).refreshBody(); s.body.setSize(p.width, p.height, false); s.body.position.set(p.x - p.width / 2, p.y - p.height / 2); s.body.updateCenter()
+        }
         else s.setDisplaySize(p.width, p.height).refreshBody()
         if (p.kind === 'ledge' && !lt) s.setTint(0xa8d8ff) // icy ledge (placeholder)
         if (oneWay) {
